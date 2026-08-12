@@ -1,8 +1,7 @@
 # The kiddo handbook: choosing an AI skill
 
 This book is for choosing the right helper without needing to memorize computer
-words. It covers **21 canonical personal skills plus six locally installed
-GitNexus helpers** in the current library.
+words. It covers **22 canonical personal skills** in the current library.
 Bundled robot-app skills are not listed here because they belong to the app,
 not to this personal skill shelf.
 
@@ -26,7 +25,7 @@ password.
 Want to start or finish your day?        -> startday / bandwidth-snapshot / session-handoff
 Need to find an old decision?            -> past-chat-archaeologist
 Have a new idea or project?              -> idea-pressure-tester / new-project-kickstart
-Need to understand or change code?       -> GitNexus helpers / expedition-map
+Need to understand or change code?       -> expedition-map / native caller and import tracing
 Want to test or protect a code change?   -> confirm-suspicions / spell-pierce / teferis-protection
 Want to write something?                 -> brand-voice / edit-article / creative helpers
 Need to save files into PKOS?            -> pkos-ingest
@@ -46,25 +45,7 @@ if you want to be extra clear.
 | `past-chat-archaeologist` | A decision, plan, or thing made in an earlier chat. | “Find what we decided about the launch plan last time.” |
 | `idea-pressure-tester` | A tough-but-fair score before deciding to build an idea. | “Pressure-test my homework-planning app idea before I commit.” |
 | `new-project-kickstart` | The first building blocks after deciding to make a creative project. | “I’m making the spooky comic; help me kick off the project.” |
-| `gitnexus-cli` | A command for working with a GitNexus code map. | “Use `gitnexus-cli` to inspect this project’s graph.” |
-| `gitnexus-debugging` | Finding why code is broken. | “This button is broken. Help me trace the bug.” |
-| `gitnexus-exploring` | Learning how unfamiliar code fits together. | “Show me how this app works before we touch it.” |
-| `gitnexus-guide` | Learning how to use GitNexus itself. | “How do I use GitNexus to find a function?” |
-| `gitnexus-impact-analysis` | Checking what might break before a code change. | “What could break if we change the login rule?” |
-| `gitnexus-refactoring` | Safely tidying code without changing what it does. | “Help me split this giant file safely.” |
-
-### The six GitNexus friends
-
-They have very similar names, so here is the easiest way to choose:
-
-| If you are thinking… | Pick… |
-|---|---|
-| “What does this code do?” | `gitnexus-exploring` |
-| “Why is this code broken?” | `gitnexus-debugging` |
-| “What will break if I change this?” | `gitnexus-impact-analysis` |
-| “How do I rename or split this safely?” | `gitnexus-refactoring` |
-| “How do I use the GitNexus tool?” | `gitnexus-guide` |
-| “Run a GitNexus command for me.” | `gitnexus-cli` |
+| `ryan-style-reference` | Writing in Ryan's high-cognitive, low-bandwidth style. | “Use Ryan's style: compact, clear, and easy to scan.” |
 
 ## Shelf helpers
 
@@ -129,8 +110,8 @@ with their history, not when you simply want to open a file and read it.
 You find a giant code project and do not know where the drawbridge is.
 
 1. Say: “Help me understand this codebase before we change anything.”
-2. Try `gitnexus-exploring` or `expedition-map`.
-3. Before changing a bridge, try `gitnexus-impact-analysis`.
+2. Try `expedition-map` to learn the important rooms and paths.
+3. Before changing a bridge, trace its imports, callers, routes, and tests.
 4. Before shipping, try `spell-pierce`.
 
 ### Game 2: The big creative idea

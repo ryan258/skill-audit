@@ -687,7 +687,7 @@ For a release-quality change, verify three layers separately:
 ## Current library map
 
 This section is a human routing map for the library snapshot reviewed on
-2026-08-06. It complements the audit: the audit detects files and metadata;
+2026-08-11. It complements the audit: the audit detects files and metadata;
 this map explains the intended division of labor. Update this table and
 `skill-wiki.md` when a skill is added, removed, renamed, or deliberately moved
 between POCKET and SHELF.
@@ -700,15 +700,10 @@ clear broad-use case rather than merely a convenient workflow.
 
 | Skill | Intended job | Boundary |
 |---|---|---|
-| `gitnexus-cli` | Operate the GitNexus CLI: analyze, index, inspect, clean, or document a graph. | Use `gitnexus-guide` for GitNexus concepts and `gitnexus-exploring` to understand code through the graph. |
-| `gitnexus-debugging` | Trace a bug, error, or failing behavior with GitNexus. | It is diagnosis-oriented; use impact analysis before a planned change. |
-| `gitnexus-exploring` | Understand architecture, execution flow, or unfamiliar code. | It explains what exists; it does not judge change risk or perform a restructure. |
-| `gitnexus-guide` | Explain how to use GitNexus itself. | It is product/tool guidance, not repository analysis. |
-| `gitnexus-impact-analysis` | Identify dependencies and risk before changing code. | It assesses consequences; use refactoring for the actual restructure. |
-| `gitnexus-refactoring` | Safely rename, extract, move, split, or otherwise restructure code. | It is change execution, not initial discovery. |
 | `idea-pressure-tester` | Score or pressure-test an uncommitted idea across its decision dimensions. | It makes the go/no-go critique; accepted-project structure belongs to `new-project-kickstart`. |
 | `new-project-kickstart` | Establish the foundation of an accepted creative project. | It structures a committed concept; unresolved go/no-go critique belongs to `idea-pressure-tester`. |
 | `past-chat-archaeologist` | Retrieve a prior decision, artifact, or conversation result. | It looks backward; it does not create a new session record. |
+| `ryan-style-reference` | Apply Ryan's high-cognitive, low-bandwidth writing style. | It is a style reference, not a task workflow; the live audit currently flags a POCKET-vs-config drift to resolve. |
 | `session-handoff` | Create a compact handoff at the end of a session. | It preserves the current work; use archaeology to find older work. |
 | `startday` | Produce the morning brief and orient the current day. | It is daily orientation, not generic long-horizon planning. |
 
@@ -727,7 +722,7 @@ skill or explicitly request its specialized job when you want the workflow.
 | `confirm-suspicions` | Run a real-output QA gate and prepare rollback. | It validates a proposed/implemented outcome; `spell-pierce` targets adversarial edge cases before shipping. |
 | `edit-article` | Restructure, clarify, and tighten an article. | It edits prose rather than enforcing the Human-AI Integration brand voice. |
 | `eternal-witness` | Turn a reusable completed-session procedure into a skill. | It creates a durable workflow artifact; `session-handoff` merely preserves current context. |
-| `expedition-map` | Map an unfamiliar codebase before changing it. | It is a structured codebase survey; GitNexus exploration is the graph-powered alternative. |
+| `expedition-map` | Map an unfamiliar codebase before changing it. | It is a structured survey; use focused `rg`, import, caller, and test tracing for smaller scopes. |
 | `grill-me` | Stress-test a plan or design through relentless questions. | It is adversarial interrogation, not lightweight option-based clarification. |
 | `horror-voice` | Apply shared craft rules when writing horror fiction. | It is genre-specific fiction craft, not a general creative-project setup. |
 | `parody-brand` | Create a parody-brand package: concept, voice, products, and script. | It creates a new fictional brand, not the established Human-AI Integration voice. |

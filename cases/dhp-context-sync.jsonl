@@ -5,8 +5,8 @@
 # record of what the description was tuned to catch. The two negative cases still
 # hold — they assert no OTHER skill grabs these requests.
 # Retired: "Debug the syntax in my shell start script." — it was written to test this
-# skill's exclusion, and once the description stopped claiming "scripts" it started
-# routing to gitnexus-debugging instead. It now measures that skill, not this one.
+# skill's exclusion, but after the description stopped claiming "scripts" it began
+# measuring a different debugging route instead of this skill.
 {"query": "Sync my current local shell context and verify session pointers.", "expected": "dhp-context-sync"}
 {"query": "Restore my active session context state.", "expected": "dhp-context-sync"}
 {"query": "Run my environment context script and show me the state.", "expected": "dhp-context-sync"}

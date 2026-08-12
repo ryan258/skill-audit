@@ -1,13 +1,9 @@
 # Skill wiki
 
-Snapshot: 2026-08-04. Regenerated from a live `skill_audit.py` run, not maintained
+Snapshot: 2026-08-11. Refreshed from a live `skill_audit.py` run, not maintained
 by hand. It is a reference for what is installed, not a claim that an agent will
 select a skill for every matching prompt — that is a routing question, and
 `route_check.py` is the tool for it.
-
-This snapshot predates the auditor's persistent Gemini enabled/disabled reader.
-Its Gemini `UNKNOWN` rows and budget totals are historical output, not the
-current contract; run the current CLI for live state.
 
 For the stable architecture behind this dated inventory, start with
 [The skill-library model](library-model.md). It separates canonical storage,
@@ -16,12 +12,12 @@ against that model.
 
 ## Two libraries
 
-The audit sees **78 unique skills across two libraries that never meet**.
+The audit sees **73 unique skills across two libraries that never meet**.
 
 | Library | Source of truth | Reaches | Skills |
 |---|---|---|---|
-| Local | `~/.skills/` (plus tool-managed dirs like `~/.codex/skills/.system/`) | Claude Code, Codex, Gemini CLI, Antigravity | 58 |
-| Claude Desktop | Your claude.ai account, synced into an app-managed cache | Claude Desktop, Cowork, cloud sessions | 20 |
+| Local | `~/.skills/` (plus tool-managed dirs like `~/.codex/skills/.system/`) | Claude Code, Codex, Gemini CLI, Antigravity | 52 |
+| Claude Desktop | Your claude.ai account, synced into an app-managed cache | Claude Desktop, Cowork, cloud sessions | 21 |
 
 Editing `~/.skills/` does **not** change the Desktop copy. That is vendor
 documented: Cowork and cloud sessions do not read `~/.claude/skills/`; they load
@@ -50,9 +46,10 @@ every skill-to-skill comparison to one library for that reason.
 
 | Listing | Total | Limit | State |
 |---|---|---|---|
-| Claude | 1993 | 2000 | pass |
-| Codex | 3873 | 4000 | pass |
-| Claude Desktop | 7405 | none published | not measured |
+| Claude | 1415 | 2000 | pass |
+| Codex | 3426 | 4000 | pass |
+| Gemini | 1732 | none published | not measured |
+| Claude Desktop | 7616 | none published | not measured |
 
 Only POCKET skills are charged. `32` skills are pocket in at least one tool.
 
@@ -64,31 +61,27 @@ Only POCKET skills are charged. `32` skills are pocket in at least one tool.
   settings resolve to POCKET or DISABLED; Antigravity remains UNKNOWN.
 - Claude Desktop's mode comes from the `enabled` flag in its cache manifest.
 
-## Pocket skills — local library (17)
+## Pocket skills — local library (12)
 
-These are charged to the Claude and Codex listing budgets every session.
+These are POCKET in at least one supported tool and consume listing budget only
+in the tools where they are POCKET.
 
 | Skill | Canonical location | Use it when |
 |---|---|---|
-| `dhp-context-sync` | `~/.skills/dhp-context-sync` | Use when the user asks to sync, restore, or check session context. |
-| `gitnexus-cli` | `~/.skills/gitnexus-cli` | Use when the user needs to run GitNexus CLI commands like analyze/index a repo, check status, clean the index, generate a wiki, or list indexed repos. |
-| `gitnexus-debugging` | `~/.skills/gitnexus-debugging` | Use when the user is debugging a bug, tracing an error, or asking why something fails. |
-| `gitnexus-exploring` | `~/.skills/gitnexus-exploring` | Use when the user asks how code works, wants to understand architecture, trace execution flows, or explore unfamiliar parts of the codebase. |
-| `gitnexus-guide` | `~/.skills/gitnexus-guide` | Use when the user asks about GitNexus itself — available tools, how to query the knowledge graph, MCP resources, graph schema, or workflow reference. |
-| `gitnexus-impact-analysis` | `~/.skills/gitnexus-impact-analysis` | Use when the user wants to know what will break if they change something, or needs safety analysis before editing code. |
-| `gitnexus-refactoring` | `~/.skills/gitnexus-refactoring` | Use when the user wants to rename, extract, split, move, or restructure code safely. |
 | `idea-pressure-tester` | `~/.skills/idea-pressure-tester` | Use when Ryan asks to pressure-test or score a new idea. |
 | `imagegen` | `~/.codex/skills/.system/imagegen` | Use when creating, editing, or transforming bitmap visuals such as photos, illustrations, textures, sprites, or mockups. |
 | `new-project-kickstart` | `~/.skills/new-project-kickstart` | Use when Ryan says 'new project', 'I have an idea', or 'help me build this out'. |
 | `openai-docs` | `~/.codex/skills/.system/openai-docs` | Use when the user asks how to build with OpenAI products or APIs, asks about Codex itself or choosing Codex surfaces, needs up-to-date official docume… |
 | `past-chat-archaeologist` | `~/.skills/past-chat-archaeologist` | Use when Ryan asks what we built or decided before. |
 | `plugin-creator` | `~/.codex/skills/.system/plugin-creator` | Use when Codex needs to create a new personal plugin, add optional plugin structure, generate or update marketplace entries for plugin ordering and av… |
+| `ryan-style-reference` | `~/.skills/ryan-style-reference` | Use Ryan's high-cognitive, low-bandwidth writing style when its host allows automatic invocation. |
 | `session-handoff` | `~/.skills/session-handoff` | Use when Ryan asks to wrap up or summarize the current session. |
 | `skill-creator` | `~/.codex/skills/.system/skill-creator` | Use when creating a new skill or updating an existing skill that extends capabilities with specialized knowledge, workflows, or tool integrations. |
 | `skill-installer` | `~/.codex/skills/.system/skill-installer` | Use when a user asks to list installable skills, install a curated skill, or install a skill from another repo (including private repos). |
 | `startday` | `~/.skills/startday` | Use when Ryan asks to start his day or see today's agenda. |
+| `teferis-protection` | `~/.skills/teferis-protection` | Use before installing packages, running shell scripts, editing env files, or migrating databases; currently POCKET in Gemini and SHELF in Claude/Codex. |
 
-## Shelf skills — local library (41)
+## Shelf skills — local library (40)
 
 Explicit-only. Naming them is what keeps their descriptions out of the budget.
 
@@ -132,11 +125,10 @@ Explicit-only. Naming them is what keeps their descriptions out of the budget.
 | `source-driven-development` | `~/.codex/skills/source-driven-development` | Use when you want authoritative, source-cited code free from outdated patterns. |
 | `spec-driven-development` | `~/.codex/skills/spec-driven-development` | Use when starting a new project, feature, or significant change and no specification exists yet. |
 | `spell-pierce` | `~/.skills/spell-pierce` | Use when designing algorithmic logic, parsing user input, handling DB queries, or processing complex API schemas. |
-| `teferis-protection` | `~/.skills/teferis-protection` | Use before installing packages, running shell scripts, editing env files, or migrating databases. |
 | `test-driven-development` | `~/.codex/skills/test-driven-development` | Use when implementing any logic, fixing any bug, or changing any behavior. |
 | `using-agent-skills` | `~/.codex/skills/using-agent-skills` | Use when starting a session or when you need to discover which skill applies to the current task. |
 
-## Claude Desktop library (20)
+## Claude Desktop library (21)
 
 Synced from your account, including Anthropic's own built-ins. Not served by any
 symlink wiring, and not editable from `~/.skills/`.
@@ -149,6 +141,7 @@ symlink wiring, and not editable from `~/.skills/`.
 | `consolidate-memory` | POCKET | Reflective pass over your memory files — merge duplicates, fix stale facts, prune the index. |
 | `cthulhu-on-broadway` | POCKET | Use when Ryan asks for a new sketch in this world, references Cthulhu, Hastur, Dottie, or the Elder Sign Theater, or says \"another Broadway sketch. |
 | `docx` | POCKET | Triggers include: any mention of 'Word doc', 'word document', '. |
+| `explain-usage` | POCKET | Explain where a session's tokens went with one simple chart and plain-language usage breakdown. |
 | `horror-voice` | POCKET | Use before writing any horror scene, episode, chapter, lyric, or script. |
 | `idea-pressure-tester` | POCKET | Use when Ryan says "pressure test this", "is this a good idea", "score this concept", or shares a new project or business idea he wants critiqued hone… |
 | `morning` | POCKET | Use only when the user explicitly asks to run, see, or set up their morning brief, or if they invoke /morning by name. |

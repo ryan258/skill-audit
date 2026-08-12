@@ -14,7 +14,7 @@ The wiki splits all your booklets into two groups:
 
 * **Pocket Skills (P) — 🎒 In the Backpack**: 
   - These are the skills the AI carries around **all day long**. 
-  - The AI reads their descriptions every time you start a chat, so it can **automatically** step in when you need help (e.g., `startday`, `session-handoff`, `gitnexus`).
+  - The AI reads their descriptions every time you start a chat, so it can **automatically** step in when you need help (e.g., `startday`, `session-handoff`, `past-chat-archaeologist`).
   - *Catch:* Carrying too many heavy books makes the backpack too heavy (context budget)!
 
 * **Shelf Skills (S) — 🧹 High Up on the Shelf**:
@@ -32,7 +32,7 @@ The wiki splits all your booklets into two groups:
 - **[Antigravity](https://antigravity.google)**: It can read the books but does not expose a readable backpack/shelf switch, so its status is **`UNKNOWN`**.
 
 ## 4. 📋 The Master Inventory List
-It lists every single booklet on your machine (like `gitnexus-cli`, `startday`, `grill-me`, `pkos-ingest`), showing:
+It lists every single booklet on your machine (like `startday`, `grill-me`, `pkos-ingest`, `expedition-map`), showing:
 - Where the master copy lives.
 - When to use it.
 - Whether it lives in the **Pocket (P)**, on the **Shelf (S)**, is
