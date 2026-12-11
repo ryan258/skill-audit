@@ -2021,14 +2021,17 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["tui"]:
+    if argv and argv[0] in ("tui", "refresh-shelves"):
         # A PATH symlink executes this file under its launcher directory on
         # some interpreters. Resolve it before importing the neighboring UI.
         directory = str(Path(__file__).resolve().parent)
         if directory not in sys.path:
             sys.path.insert(0, directory)
-        from skill_dashboard import main as dashboard_main
-        return dashboard_main(argv[1:], Path.home().resolve())
+        if argv[0] == "tui":
+            from skill_dashboard import main as run
+        else:
+            from skill_sync import main as run
+        return run(argv[1:], Path.home().resolve())
     if argv[:1] in (["where"], ["usage"]):
         directory = str(Path(__file__).resolve().parent)
         if directory not in sys.path:

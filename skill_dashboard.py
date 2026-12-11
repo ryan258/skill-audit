@@ -14,6 +14,7 @@ import textwrap
 from pathlib import Path
 
 import skill_audit as audit
+import skill_sync
 
 
 HOSTS = {
@@ -251,7 +252,16 @@ class Dashboard:
         self.status = ""
         self.report = {}
         self.rows = []
+        self.refresh_shelves()
         self.refresh()
+
+    def refresh_shelves(self) -> bool:
+        updated, errors = skill_sync.refresh(self.home)
+        if errors:
+            self.status = errors[0]
+        elif updated:
+            self.status = "Refreshed " + ", ".join(updated)
+        return bool(updated)
 
     def refresh(self, select: str = "") -> None:
         self.report = audit.build_report(self.args, include_canonical=True)
@@ -493,7 +503,15 @@ class Dashboard:
             pass
         while True:
             page = self.draw()
-            key = self.screen.get_wch()
+            self.screen.timeout(15000)
+            try:
+                key = self.screen.get_wch()
+            except curses.error:
+                if self.refresh_shelves():
+                    self.refresh()
+                continue
+            finally:
+                self.screen.timeout(-1)
             if isinstance(key, str):
                 key = key.lower()
             if key in ("q", "\x1b"):
@@ -518,6 +536,9 @@ class Dashboard:
         elif key in ("b", "x", "r"):
             self.sort_cost ^= key == "b"
             self.only_issues ^= key == "x"
+            if key == "r":
+                self.status = ""
+                self.refresh_shelves()
             self.refresh()
         elif key == "g":
             findings = ["%s  %s  %s" % (item["severity"].upper(), item["message"],

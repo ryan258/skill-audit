@@ -4,6 +4,8 @@ A local CLI for installing, managing, and inventorying personal Agent Skills acr
 
 ## Everyday commands
 
+Tracked Codex shelves refresh when the dashboard opens, on **R**, and while the dashboard is idle. Run `skill-audit refresh-shelves` for an immediate check. Synced updates preserve each local Codex policy. If an upstream change overlaps a personal edit, the dashboard reports the file and keeps the personal bundle. Previous versions are saved under `~/.skill-backups`.
+
 Use `skill-audit` when the [optional launcher](#optional-launcher) is on your path. From this checkout, use `python3 skill_audit.py` in its place.
 
 | Command | What it does |
