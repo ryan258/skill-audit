@@ -6,12 +6,17 @@ report. Covers the acceptance criteria in brief.md section 10 that are
 verifiable without a real agent install.
 """
 import argparse
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 import shutil
 import tempfile
+from unittest.mock import patch
+from zipfile import ZipFile
 from pathlib import Path
 
 import skill_audit as sa
+import skill_dashboard as dashboard
 
 REFERENCE = """---
 name: example-skill
@@ -1062,6 +1067,180 @@ def test_empty_machine_does_not_crash():
         assert sa.lines_for(report), "sections still print on an empty machine"
     finally:
         shutil.rmtree(tmp)
+
+
+def management_cli(home, *arguments):
+    output, errors = StringIO(), StringIO()
+    with redirect_stdout(output), redirect_stderr(errors):
+        status = sa.management_main(list(arguments), home)
+    return status, output.getvalue(), errors.getvalue()
+
+
+def test_management_lifecycle_with_shared_discovery_roots():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        home = root / "home"
+        claude = home / ".claude/skills"
+        shared = home / ".agents/skills"
+        antigravity = home / ".gemini/config/skills"
+        for location in (claude, shared.parent, antigravity.parent):
+            location.mkdir(parents=True)
+        shared.symlink_to(claude, target_is_directory=True)
+        antigravity.symlink_to(shared, target_is_directory=True)
+        gemini = home / ".gemini/settings.json"
+        gemini.write_text('{"skills":{"disabled":["already-disabled"]},"model":{"name":"test"}}\n')
+
+        source = write_skill(root, "example-skill", REFERENCE)
+        (source / "reference.md").write_text("Original reference.")
+        agents = source / "agents"
+        agents.mkdir()
+        (agents / "openai.yaml").write_text('interface:\n  display_name: "Example Skill"\n')
+        result = management_cli(home, "install", str(source / "SKILL.md"))
+        assert result[0] == 0, result
+        assert "claude SHELF" in result[1] and "codex SHELF" in result[1] and "gemini POCKET" in result[1], result
+        assert list(claude.iterdir()) == [claude / source.name]
+        installed = home / ".skills" / source.name
+        assert (shared / source.name).resolve() == (antigravity / source.name).resolve() == installed
+        assert (source / "SKILL.md").read_text() == REFERENCE
+        assert "display_name" in (installed / "agents/openai.yaml").read_text()
+
+        result = management_cli(home, "mode", source.name, "pocket", "--gemini", "off")
+        assert result[0] == 0 and "codex POCKET" in result[1] and "gemini DISABLED" in result[1], result
+        document = json.loads(gemini.read_text())
+        assert document == {"skills": {"disabled": ["already-disabled", source.name]}, "model": {"name": "test"}}
+        listing = management_cli(home, "list", "--pocket", "--limit", "1")
+        assert listing[0] == 0 and "listing chars" in listing[1], listing
+        assert management_cli(home, "pack", source.name, str(root / "example.zip"))[0] == 0
+        with ZipFile(root / "example.zip") as archive:
+            assert sorted(archive.namelist()) == ["example-skill/SKILL.md", "example-skill/reference.md"]
+
+        (source / "reference.md").unlink()
+        (source / "SKILL.md").write_text(REFERENCE + "Updated body.\n")
+        assert management_cli(home, "install", str(source))[0] == 2
+        result = management_cli(home, "install", "--replace", str(source))
+        assert result[0] == 0 and "claude POCKET" in result[1], result
+        backup = Path(result[1].splitlines()[0].removeprefix("Backup: "))
+        assert (backup / "reference.md").read_text() == (installed / "reference.md").read_text()
+        assert "Updated body." not in (backup / "SKILL.md").read_text()
+        assert "Updated body." in (installed / "SKILL.md").read_text()
+
+        result = management_cli(home, "archive", source.name)
+        assert result[0] == 0, result
+        retired = Path(result[1].strip().removeprefix("Archived at "))
+        assert (retired / "SKILL.md").is_file() and not (claude / source.name).is_symlink()
+        result = management_cli(home, "install", str(retired), "--gemini", "on")
+        assert result[0] == 0 and "claude POCKET" in result[1], result
+        assert json.loads(gemini.read_text())["skills"]["disabled"] == ["already-disabled"]
+
+
+def test_management_blocks_collisions_and_rolls_back_partial_installs():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        home = root / "home"
+        alternate = write_skill(home / ".codex/skills", "example-skill", REFERENCE)
+        source = write_skill(root, "example-skill", REFERENCE)
+        result = management_cli(home, "install", str(source))
+        assert result[0] == 2 and "existing discovery entry" in result[2], result
+        assert (alternate / "SKILL.md").read_text() == REFERENCE
+        shutil.rmtree(alternate)
+        (source / "private.md").symlink_to(root / "outside.md")
+        result = management_cli(home, "install", str(source))
+        assert result[0] == 2 and "unsafe bundle entry" in result[2], result
+        (source / "private.md").unlink()
+
+        with patch.object(sa, "write_settings", side_effect=OSError("test write failure")):
+            result = management_cli(home, "install", str(source), "--gemini", "off")
+        assert result[0] == 3 and "test write failure" in result[2], result
+        installed = home / ".skills/example-skill"
+        assert not installed.exists()
+        assert not any((home / raw / source.name).is_symlink()
+                       for raw in (".claude/skills", ".agents/skills", ".gemini/config/skills"))
+        assert management_cli(home, "install", str(source))[0] == 0
+        original = (installed / "SKILL.md").read_bytes()
+        (source / "SKILL.md").write_text(REFERENCE + "Updated body.\n")
+        with patch.object(sa, "write_settings", side_effect=OSError("test write failure")):
+            result = management_cli(home, "install", "--replace", str(source), "--gemini", "off")
+        assert result[0] == 3 and (installed / "SKILL.md").read_bytes() == original, result
+        assert (home / ".agents/skills/example-skill").resolve() == installed
+
+
+def test_dashboard_drafts_preserve_pauses_edits_and_archives():
+    with tempfile.TemporaryDirectory() as directory:
+        home = Path(directory).resolve()
+        name = "dashboard-test"
+        draft, previous = dashboard.open_draft(home, name, new=True)
+        try:
+            dashboard.save_draft(home, draft, previous)
+        except ValueError:
+            assert draft.is_file()
+        else:
+            raise AssertionError("Placeholder description was installed")
+        draft.write_text(REFERENCE.replace("example-skill", name))
+        assert dashboard.open_draft(home, name, new=True) == (draft, None)
+        assert dashboard.save_draft(home, draft, previous) == (name, None)
+        installed = home / ".skills" / name / "SKILL.md"
+        claude_link = home / ".claude/skills" / name
+        assert installed.is_file() and claude_link.is_symlink()
+        dashboard.local_availability(home, name, False)
+        draft, previous = dashboard.open_draft(home, name, new=False)
+        draft.write_bytes(previous + b"\nEdited while paused.\n")
+        _, backup = dashboard.save_draft(home, draft, previous)
+        assert (backup / "SKILL.md").read_bytes() == previous
+        assert b"Edited while paused." in installed.read_bytes()
+        assert not claude_link.is_symlink()
+
+        draft, previous = dashboard.open_draft(home, name, new=False)
+        draft.write_bytes(previous + b"\nPending revision.\n")
+        installed.write_bytes(previous + b"\nSaved elsewhere.\n")
+        try:
+            dashboard.save_draft(home, draft, previous)
+        except ValueError as exc:
+            assert "changed after this draft" in str(exc), exc
+        else:
+            raise AssertionError("A stale draft overwrote a newer version")
+        assert b"Pending revision." in draft.read_bytes()
+        assert b"Saved elsewhere." in installed.read_bytes()
+        dashboard.local_availability(home, name, True)
+        assert claude_link.resolve() == installed.parent
+        _, archived = sa.manage_bundle(argparse.Namespace(command="archive", name=name), home)
+        assert dashboard.retired_skills(home) == [archived]
+        dashboard.install(home, archived)
+        assert claude_link.resolve() == installed.parent
+
+
+def test_dashboard_host_switches_are_local_to_the_selected_skill_and_host():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        home = root / "home"
+        home.mkdir()
+        name = "example-skill"
+        source = write_skill(root, name, REFERENCE)
+        dashboard.install(home, source)
+        config = home / ".codex/config.toml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('model = "example"\n\n[[skills.config]]\nname = "example-skill"\nenabled = true\n')
+        if sa.tomllib:
+            dashboard.control_host(home, name, "codex", "off")
+            rules, error = sa.codex_skill_config(home)
+            assert not error and list(rules.values()) == [True, False], (rules, error)
+            assert "codex DISABLED" in management_cli(home, "list", name)[1]
+            dashboard.control_host(home, name, "codex", "on")
+            assert config.read_text().count("[[skills.config]]") == 2
+            assert "codex SHELF" in management_cli(home, "list", name)[1]
+        settings_paths = {
+            "claude": ("skillOverrides", {"another": "name-only"}, home / ".claude/settings.json"),
+            "gemini": ("skills", {"disabled": ["another"]}, home / ".gemini/settings.json"),
+            "antigravity": ("exclude", ["another"], home / ".gemini/config/skills.json"),
+        }
+        for tool, (key, original_value, path) in settings_paths.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({key: original_value, "other": True}))
+            dashboard.control_host(home, name, tool, "off")
+            listing = management_cli(home, "list", name)[1]
+            assert "%s DISABLED" % tool in listing, listing
+            dashboard.control_host(home, name, tool, "default" if tool == "claude" else "on")
+            assert json.loads(path.read_text()) == {key: original_value, "other": True}
+            assert "%s DISABLED" % tool not in management_cli(home, "list", name)[1]
 
 
 if __name__ == "__main__":

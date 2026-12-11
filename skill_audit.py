@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only audit of agent SKILL.md libraries.
-
-It never changes skill files.  The only write this program can perform is the
-explicit --markdown report destination.
-"""
+"""Offline inventory, audit, and management of personal agent skills."""
 from __future__ import annotations
 
 import argparse
@@ -12,8 +8,13 @@ import glob
 import json
 import os
 import re
+import shutil
+import stat
 import sys
+import tempfile
+import zipfile
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -22,7 +23,7 @@ try:  # Python 3.11+.  The fallback keeps the promised clean-Mac support.
 except ImportError:  # pragma: no cover - exercised on macOS Python 3.9/3.10
     tomllib = None
 
-VERSION = "1.2.0"
+VERSION = "1.4.0"
 PATHS_VERIFIED = "2026-08-06"
 # Re-verified 2026-08-06 against primary vendor sources, not summaries:
 #   Claude    code.claude.com/docs/en/skills  -> ~/.claude/skills, enterprise>personal>project
@@ -55,11 +56,9 @@ ANTIGRAVITY_NON_PORTABLE = ("~/.gemini/antigravity/skills",
                             "~/.gemini/antigravity-cli/skills")
 TOOLS = ("claude", "codex", "gemini", "antigravity", "claude-desktop")
 INVOCATION_STATES = ("POCKET", "SHELF", "UNKNOWN", "DISABLED")
-# Skills only compete with others in the same listing. Claude Desktop's library
-# syncs from the account and never shares a listing with the local filesystem
-# one, so a name present in both is two libraries agreeing, not a collision —
-# and comparing their descriptions for overlap compares skills that can never
-# be offered to the same model at the same time.
+# The Desktop cache and filesystem skills are distinct inventories. Claude Code
+# can also sync from the account, a runtime source the filesystem audit does not
+# model as a local discovery path.
 DESKTOP = "claude-desktop"
 # Skills you did not write and cannot edit: Anthropic's Desktop built-ins and
 # Codex's bundled .system skills. Their quality findings are demoted to notice
@@ -562,10 +561,10 @@ def codex_skill_config(home: Path) -> Tuple[Dict[str, bool], Optional[str]]:
                 if fallback_section == "skills" and re.match(r"^config\s*=", line):
                     parsed_error = parsed_error or "skills.config is not an array of tables"
                 continue
-            item = re.match(r"^(path|enabled)\s*=\s*(.+)$", line)
+            item = re.match(r"^(path|name|enabled)\s*=\s*(.+)$", line)
             if not item: continue
             key, raw_value = item.groups()
-            if key == "path": current[key] = parse_toml_string(raw_value)
+            if key in ("path", "name"): current[key] = parse_toml_string(raw_value)
             else:
                 value = toml_value_prefix(raw_value).lower()
                 current[key] = {"true": True, "false": False}.get(value)
@@ -573,15 +572,22 @@ def codex_skill_config(home: Path) -> Tuple[Dict[str, bool], Optional[str]]:
     result = {}
     malformed = False
     for entry in entries:
-        raw_path, enabled = entry.get("path"), entry.get("enabled", True)
-        if not isinstance(raw_path, str) or not isinstance(enabled, bool):
+        raw_path, name, enabled = entry.get("path"), entry.get("name"), entry.get("enabled", True)
+        if not isinstance(enabled, bool) or ("name" in entry) == ("path" in entry):
             malformed = True; continue
-        candidate = expand_for_home(raw_path, home)
-        if candidate.name == "SKILL.md": candidate = candidate.parent
-        result[str(candidate.resolve(strict=False))] = enabled
+        if isinstance(name, str) and name:
+            key = "name:" + name
+        elif isinstance(raw_path, str) and raw_path:
+            candidate = expand_for_home(raw_path, home)
+            if candidate.name == "SKILL.md": candidate = candidate.parent
+            key = str(candidate.resolve(strict=False))
+        else:
+            malformed = True; continue
+        result.pop(key, None)
+        result[key] = enabled
     problems = []
     if parsed_error: problems.append(parsed_error)
-    if malformed: problems.append("one or more [[skills.config]] entries have an invalid path or enabled value")
+    if malformed: problems.append("one or more [[skills.config]] entries have an invalid name, path, or enabled value")
     return result, "; ".join(problems) or None
 
 
@@ -827,12 +833,27 @@ def gemini_invocation_state(name: str, entries: List[Dict[str, Any]],
     return state, override
 
 
+def antigravity_exclusions(home: Path) -> Tuple[Set[str], Optional[str]]:
+    path = home / ".gemini/config/skills.json"
+    if not path.exists():
+        return set(), None
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        exclude = manifest.get("exclude", [])
+        if not isinstance(exclude, list) or not all(isinstance(name, str) for name in exclude):
+            raise ValueError("exclude must be a list of strings")
+        return set(exclude), None
+    except (OSError, ValueError, AttributeError) as exc:
+        return set(), str(exc)
+
+
 def classify_skill(real_path: str, entries: List[Dict[str, Any]], findings: List[Dict[str, Any]],
                    claude_overrides: Optional[Dict[str, str]] = None,
                    codex_config: Optional[Dict[str, bool]] = None,
                    gemini_contexts: Optional[Dict[Optional[str], Dict[str, Any]]] = None,
                    claude_config_valid: bool = True,
-                   codex_config_valid: bool = True) -> Dict[str, Any]:
+                   codex_config_valid: bool = True,
+                   antigravity_disabled: Optional[Set[str]] = None) -> Dict[str, Any]:
     skill_dir = Path(real_path)
     text, error = safe_read(skill_dir / "SKILL.md")
     name = skill_dir.name
@@ -941,7 +962,8 @@ def classify_skill(real_path: str, entries: List[Dict[str, Any]], findings: List
                 if override == "name-only": listing_descriptions[tool] = ""
             else: states[tool] = "SHELF" if claude_shelf else "POCKET"
         elif tool == "codex":
-            enabled = codex_config.get(str(skill_dir.resolve(strict=False)))
+            keys = {real_path, "name:" + name}
+            enabled = next((codex_config[key] for key in reversed(codex_config) if key in keys), None)
             if enabled is not None: host_overrides[tool] = "enabled" if enabled else "disabled"
             if not codex_config_valid: states[tool] = "UNKNOWN"
             else: states[tool] = "DISABLED" if enabled is False else ("SHELF" if codex_shelf else "POCKET")
@@ -950,7 +972,12 @@ def classify_skill(real_path: str, entries: List[Dict[str, Any]], findings: List
             if override: host_overrides[tool] = override
         elif tool == DESKTOP:
             states[tool] = "UNKNOWN" if desktop_enabled is None else ("POCKET" if desktop_enabled else "SHELF")
-        else: states[tool] = "UNKNOWN"
+        elif name in (antigravity_disabled or set()):
+            legacy = any(entry["tool"] == tool and entry["label"] == "non-portable" for entry in entries)
+            states[tool] = "UNKNOWN" if legacy else "DISABLED"
+            host_overrides[tool] = "manifest exclusion; legacy discovery present" if legacy else "manifest exclusion"
+        else:
+            states[tool] = "UNKNOWN"
     # A POCKET/SHELF disagreement is meaningful only between hosts that expose
     # both choices. Gemini is enabled-or-disabled, so comparing its default
     # POCKET with an intentional Claude/Codex SHELF creates an unavoidable false
@@ -999,7 +1026,8 @@ def demote_vendor_findings(findings: List[Dict[str, Any]], skills: List[Dict[str
             pair["severity"] = "notice"
 
 
-def build_report(args: argparse.Namespace) -> Dict[str, Any]:
+def build_report(args: argparse.Namespace, inventory_only: bool = False,
+                 include_canonical: bool = False) -> Dict[str, Any]:
     selected = set(args.tool or TOOLS)
     entries: List[Dict[str, Any]] = []; findings: List[Dict[str, Any]] = []; locations = []
     home = Path(getattr(args, "home", None) or Path.home())
@@ -1008,13 +1036,13 @@ def build_report(args: argparse.Namespace) -> Dict[str, Any]:
     for tool in TOOLS:
         if tool not in selected: continue
         for raw in GLOBAL_PATHS[tool]:
-            for root in expand_root(raw):
+            for root in expand_root(str(expand_for_home(raw, home))):
                 locations.append({"path": str(root), "status": "present" if root.exists() else "not present"})
                 records, problems = scan_root(root, tool, "global")
                 entries.extend(records); findings.extend(problems)
     if "antigravity" in selected:
         for raw in ANTIGRAVITY_NON_PORTABLE:
-            root = Path(os.path.expanduser(raw)); locations.append({"path": str(root), "status": "present" if root.exists() else "not present"})
+            root = expand_for_home(raw, home); locations.append({"path": str(root), "status": "present" if root.exists() else "not present"})
             records, problems = scan_root(root, "antigravity", "non-portable")
             entries.extend(records); findings.extend(problems)
             if records: findings.append(finding("warning", "non_portable_path", "Antigravity skill path is non-portable", path=str(root)))
@@ -1030,7 +1058,7 @@ def build_report(args: argparse.Namespace) -> Dict[str, Any]:
             records, problems = scan_root(root, tool, "nested" if nested else "project", nested, repo_context)
             entries.extend(records); findings.extend(problems)
     # Gemini double link is a root-level condition, not a per-skill issue.
-    gemini_roots = [Path(os.path.expanduser(p)) for p in GLOBAL_PATHS["gemini"]]
+    gemini_roots = [expand_for_home(p, home) for p in GLOBAL_PATHS["gemini"]]
     if "gemini" in selected and len(gemini_roots) > 1 and all(p.exists() for p in gemini_roots):
         try:
             if gemini_roots[0].resolve() == gemini_roots[1].resolve():
@@ -1041,25 +1069,38 @@ def build_report(args: argparse.Namespace) -> Dict[str, Any]:
     findings[:] = dedupe_scan_findings(findings)
     grouped: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for entry in entries: grouped[entry["real_path"]].append(entry)
+    if include_canonical or (inventory_only and not args.tool):
+        canonical, _ = paths_under(home / ".skills")
+        for directory in canonical:
+            if not directory.is_symlink():
+                grouped.setdefault(str(directory.resolve()), [])
+    if inventory_only and args.name and not args.pocket:
+        grouped = {path: group for path, group in grouped.items() if Path(path).name == args.name}
     claude_overrides, claude_error = claude_skill_overrides(home) if "claude" in selected else ({}, None)
     codex_config, codex_error = codex_skill_config(home) if "codex" in selected else ({}, None)
+    exclusions, antigravity_error = antigravity_exclusions(home) if "antigravity" in selected else (set(), None)
     if claude_error:
         findings.append(finding("warning", "config_error", "Cannot read Claude skillOverrides: %s" % claude_error,
                                 path=str(home / ".claude/settings.json")))
     if codex_error:
         findings.append(finding("warning", "config_error", "Cannot read Codex skills.config: %s" % codex_error,
                                 path=str(home / ".codex/config.toml")))
+    if antigravity_error:
+        findings.append(finding("warning", "config_error", "Cannot read Antigravity exclusions: %s" % antigravity_error,
+                                path=str(home / ".gemini/config/skills.json")))
     for path, problem in sorted(gemini_errors.items()):
         findings.append(finding("warning", "config_error", "Cannot read Gemini skill settings: %s" % problem,
                                 path=path))
     skills = [classify_skill(real, group, findings, claude_overrides, codex_config, gemini_contexts,
                              claude_config_valid=claude_error is None,
-                             codex_config_valid=codex_error is None)
+                             codex_config_valid=codex_error is None, antigravity_disabled=exclusions)
               for real, group in sorted(grouped.items())]
     config_path = Path(args.config).expanduser() if args.config else home / ".skill-audit.toml"
     config, config_error = parse_config(config_path)
     if config_error: findings.append(finding("warning", "config_error", "Cannot parse config: %s" % config_error, path=str(config_path)))
     config, config_problems = validated_config(config)
+    if inventory_only:
+        return {"skills": skills, "budget": budget_report(skills, config, findings)}
     for problem in config_problems:
         findings.append(finding("warning", "config_error", "Ignoring malformed config value: %s" % problem, path=str(config_path)))
     collisions = collision_report(skills, findings)
@@ -1547,9 +1588,419 @@ def markdown_for(report: Dict[str, Any]) -> str:
     return "# skill-audit report\n\n```text\n%s\n```\n" % "\n".join(lines_for(report))
 
 
+MANAGEMENT_COMMANDS = ("list", "install", "mode", "archive", "pack")
+LOCAL_TOOLS = ("claude", "codex", "gemini", "antigravity")
+
+
+def checked_name(name: str) -> str:
+    if len(name) > 64 or not SKILL_NAME_RE.fullmatch(name):
+        raise ValueError("invalid skill name: %s" % name)
+    return name
+
+
+def entry_exists(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def bundle_files(root: Path) -> List[Path]:
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("expected a real skill directory: %s" % root)
+    files = []
+    for path in sorted(root.rglob("*")):
+        mode = path.lstat().st_mode
+        if path.name == ".git" or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            raise ValueError("unsafe bundle entry: %s" % path)
+        if stat.S_ISREG(mode) and path.name != ".DS_Store":
+            files.append(path)
+    return files
+
+
+def validate_bundle(root: Path) -> None:
+    skill_file = root / "SKILL.md"
+    if skill_file not in bundle_files(root):
+        raise ValueError("missing SKILL.md: %s" % root)
+    data, malformed, _ = parse_frontmatter(skill_file.read_text(encoding="utf-8"))
+    if malformed:
+        field, line = malformed[0]
+        raise ValueError("invalid frontmatter field %s at %s:%d" % (field, skill_file, line))
+    if not data or data.get("name") != root.name:
+        raise ValueError("frontmatter name must match the folder name: %s" % root.name)
+    findings: List[Dict[str, Any]] = []
+    classify_skill(str(root), [], findings)
+    errors = [item["message"] for item in findings if item["severity"] == "error"]
+    if errors:
+        raise ValueError(errors[0])
+
+
+def managed_root(home: Path, directory: str) -> Path:
+    root = home / directory
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise ValueError("expected a real directory: %s" % root)
+    root.mkdir(exist_ok=True)
+    return root
+
+
+@contextmanager
+def library_lock(home: Path):
+    import fcntl
+
+    root = managed_root(home, ".skills")
+    # Serialize writes from this command. O_NOFOLLOW keeps a pre-existing
+    # symlink from redirecting the lock outside the personal library.
+    descriptor = os.open(root / ".skill-audit.lock",
+                         os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(descriptor, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError("invalid skill library lock")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield root
+
+
+def discovery_links(home: Path, skill: Path) -> Tuple[List[Path], List[Path], List[Path]]:
+    primary = {expand_for_home(GLOBAL_PATHS[tool][0], home).resolve()
+               for tool in ("claude", "codex", "antigravity")}
+    if any(not root.is_relative_to(home) or root.is_relative_to(skill.parent) or
+           root.is_relative_to(home / ".skill-backups") for root in primary):
+        raise ValueError("discovery folder resolves outside the supported home layout")
+    roots = {expand_for_home(raw, home).resolve() for tool in LOCAL_TOOLS for raw in GLOBAL_PATHS[tool]}
+    roots.update(expand_for_home(raw, home).resolve() for raw in ANTIGRAVITY_NON_PORTABLE)
+    owned, conflicts = set(), set()
+    for root in sorted(roots):
+        if root == Path("/etc/codex/skills") and home != Path.home().resolve():
+            continue
+        discovered, broken = paths_under(root)
+        for entry in {root / skill.name, *discovered, *broken}:
+            if entry.name != skill.name or not entry_exists(entry):
+                continue
+            if entry.is_symlink() and entry.is_relative_to(home) and entry.resolve() == skill:
+                owned.add(entry)
+            else:
+                conflicts.add(entry)
+    missing = sorted(root / skill.name for root in primary if root / skill.name not in owned)
+    return sorted(owned), missing, sorted(conflicts)
+
+
+def set_yaml_boolean(lines: List[str], key: str, indent: str, value: bool, newline: str) -> None:
+    matches = [index for index, line in enumerate(lines) if line.startswith(indent + key + ":")]
+    if len(matches) > 1:
+        raise ValueError("duplicate YAML field: %s" % key)
+    if matches:
+        index = matches[0]
+        old = lines[index].split(":", 1)[1].strip()
+        scalar, separator, comment = old.partition(" #")
+        if bool_value(scalar.strip("\"'")) is None:
+            raise ValueError("expected a boolean YAML field: %s" % key)
+        if scalar == str(value).lower():
+            return
+        lines[index] = "%s%s: %s%s%s%s" % (indent, key, str(value).lower(), separator, comment, newline)
+    else:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += newline
+        lines.append("%s%s: %s%s" % (indent, key, str(value).lower(), newline))
+
+
+def bundle_mode(root: Path, claude_shelf: bool, codex_shelf: bool) -> bool:
+    skill = root / "SKILL.md"
+    original = skill.read_bytes().decode("utf-8")
+    newline = "\r\n" if "\r\n" in original else "\n"
+    lines = original.splitlines(keepends=True)
+    end = next(index for index in range(1, len(lines)) if lines[index].strip() == "---")
+    header = lines[1:end]
+    set_yaml_boolean(header, "disable-model-invocation", "", claude_shelf, newline)
+    markdown = "".join(lines[:1] + header + lines[end:])
+
+    policy = root / "agents/openai.yaml"
+    existing = policy.read_bytes().decode("utf-8") if policy.exists() else ""
+    newline = "\r\n" if "\r\n" in existing else "\n"
+    lines = existing.splitlines(keepends=True)
+    # Preserve optional document markers around the editable policy body.
+    tail = []
+    if lines and lines[0].strip() == "---":
+        end = next((index for index in range(1, len(lines)) if lines[index].strip() in ("---", "...")), len(lines))
+        lines, tail = lines[:end], lines[end:]
+    sections = [index for index, line in enumerate(lines) if line.startswith("policy:")]
+    if len(sections) > 1:
+        raise ValueError("multiple policy sections in %s" % policy)
+    if sections:
+        start = sections[0]
+        value = lines[start].partition(":")[2].strip()
+        if value and not value.startswith("#"):
+            raise ValueError("expected a block policy in %s" % policy)
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].strip() and not lines[i][0].isspace()), len(lines))
+        block = lines[start + 1:end]
+        indent = next((line[:len(line) - len(line.lstrip())] for line in block
+                       if line.strip() and not line.lstrip().startswith("#")), "  ")
+        if not indent or not set(indent) <= {" "}:
+            raise ValueError("expected a space-indented policy in %s" % policy)
+        if not lines[start].endswith("\n"):
+            lines[start] += newline
+        set_yaml_boolean(block, "allow_implicit_invocation", indent, not codex_shelf, newline)
+        lines[start + 1:end] = block
+    else:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += newline
+        lines.extend(["policy:" + newline, "  allow_implicit_invocation: %s%s" % (str(not codex_shelf).lower(), newline)])
+    updated = "".join(lines + tail)
+    if markdown != original:
+        skill.write_bytes(markdown.encode())
+    if updated != existing:
+        policy.parent.mkdir(exist_ok=True)
+        policy.write_bytes(updated.encode())
+    return markdown != original or updated != existing
+
+
+def gemini_update(home: Path, name: str, desired: Optional[str]):
+    if desired is None:
+        return None
+    path = home / ".gemini/settings.json"
+    if path.is_symlink() or not path.parent.resolve().is_relative_to(home):
+        raise ValueError("unsafe Gemini settings path: %s" % path)
+    _, error = gemini_settings_layer(path)
+    if error:
+        raise ValueError("invalid Gemini settings: %s" % error)
+    before = path.read_bytes() if path.exists() else None
+    settings = json.loads(before) if before is not None else {}
+    skills = settings.setdefault("skills", {})
+    disabled = skills.get("disabled", [])
+    if (name in disabled) == (desired == "off"):
+        return None
+    skills["disabled"] = [entry for entry in disabled if entry != name]
+    if desired == "off":
+        skills["disabled"].append(name)
+    return path, before, (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def write_settings(change) -> None:
+    if change is None:
+        return
+    path, before, after = change
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".skill-audit-", dir=path.parent) as temporary:
+        staged = Path(temporary) / path.name
+        staged.write_bytes(after)
+        staged.chmod(path.stat().st_mode & 0o777 if before is not None else 0o600)
+        if path.is_symlink() or (path.read_bytes() if path.exists() else None) != before:
+            raise ValueError("Settings changed during operation: %s" % path)
+        staged.replace(path)
+
+
+def backup_path(home: Path, name: str) -> Path:
+    root = managed_root(home, ".skill-backups") / name
+    if root.is_symlink():
+        raise ValueError("unsafe backup path: %s" % root)
+    root.mkdir(exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ-"),
+                                 dir=root)) / name
+
+
+def put_bundle(staged: Path, destination: Path, links: List[Path],
+               backup: Optional[Path], settings) -> None:
+    created = []
+    previous_moved = installed = False
+    try:
+        if backup:
+            destination.rename(backup)
+            previous_moved = True
+        if entry_exists(destination):
+            raise ValueError("skill appeared during install: %s" % destination)
+        staged.rename(destination)
+        installed = True
+        for link in links:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(destination, target_is_directory=True)
+            created.append(link)
+        write_settings(settings)
+    except BaseException:
+        for link in reversed(created):
+            link.unlink()
+        if installed:
+            destination.rename(staged)
+        if previous_moved:
+            backup.rename(destination)
+        raise
+
+
+def manage_bundle(args: argparse.Namespace, home: Path, *, connect: bool = True,
+                  baseline: Optional[bytes] = None) -> Tuple[str, Optional[Path]]:
+    source = None
+    if args.command == "install":
+        source = Path(args.source).expanduser().absolute()
+        if source.name == "SKILL.md":
+            source = source.parent
+        name = checked_name(source.name)
+        validate_bundle(source)
+    else:
+        name = checked_name(args.name)
+    with library_lock(home) as root:
+        destination = root / name
+        exists = entry_exists(destination)
+        if exists and (destination.is_symlink() or not destination.is_dir()):
+            raise ValueError("expected a canonical personal bundle: %s" % destination)
+        if not source and not exists:
+            raise ValueError("no canonical personal bundle: %s" % destination)
+        if baseline is not None and (not exists or
+                                     (destination / "SKILL.md").read_bytes() != baseline):
+            raise ValueError("the installed skill changed after this draft was opened")
+        if source and exists and not args.replace:
+            raise ValueError("skill already exists: %s (use install --replace to back up and update)" % destination)
+        owned, missing, conflicts = discovery_links(home, destination)
+        if args.command == "archive":
+            previous = backup_path(home, name)
+            removed = []
+            try:
+                for link in owned:
+                    removed.append((link, link.readlink()))
+                    link.unlink()
+                destination.rename(previous)
+            except BaseException:
+                for link, target in removed:
+                    if not entry_exists(link):
+                        link.symlink_to(target, target_is_directory=True)
+                raise
+            return name, previous
+        if source and connect and conflicts:
+            raise ValueError("existing discovery entry: %s" % conflicts[0])
+
+        if exists and source:
+            bundle_files(destination)
+        elif exists:
+            validate_bundle(destination)
+        mode = args.mode
+        restored = source and source.resolve().is_relative_to(home / ".skill-backups" / name)
+        routing_source = destination if exists else (source if restored else None)
+        if routing_source is None and mode is None:
+            config, error = parse_config(home / ".skill-audit.toml")
+            if error:
+                print("skill-audit: using shelf mode because the audit config could not be read", file=sys.stderr)
+            config, _ = validated_config(config)
+            mode = "pocket" if name in config.get("pocket", {}).get("skills", []) else "shelf"
+        if mode is not None:
+            claude_shelf = codex_shelf = mode == "shelf"
+        else:
+            routing = classify_skill(str(routing_source), [{"tool": tool, "source": str(routing_source),
+                                                            "label": "global", "nested": False,
+                                                            "precedence_key": "personal:global"}
+                                                           for tool in ("claude", "codex")], [])
+            claude_shelf = routing["states"]["claude"] == "SHELF"
+            codex_shelf = routing["states"]["codex"] == "SHELF"
+        settings = gemini_update(home, name, args.gemini)
+        backups = managed_root(home, ".skill-backups")
+        with tempfile.TemporaryDirectory(prefix=".skill-audit-", dir=backups) as temporary:
+            staged = Path(temporary) / name
+            for bundle in (destination if exists else None, source):
+                if bundle:
+                    shutil.copytree(bundle, staged, dirs_exist_ok=True, symlinks=True,
+                                    ignore=shutil.ignore_patterns(".DS_Store"))
+            validate_bundle(staged)
+            changed = bundle_mode(staged, claude_shelf, codex_shelf)
+            validate_bundle(staged)
+            if not source and not changed:
+                write_settings(settings)
+                return name, None
+            previous = backup_path(home, name) if exists else None
+            put_bundle(staged, destination, missing if source and connect else [], previous, settings)
+            return name, previous
+
+
+def pack_bundle(home: Path, name: str, output: Optional[str]) -> Path:
+    source = home / ".skills" / checked_name(name)
+    path = Path(output or (name + ".zip")).expanduser().absolute()
+    with library_lock(home):
+        validate_bundle(source)
+        with tempfile.TemporaryDirectory(prefix=".skill-audit-", dir=path.parent) as temporary:
+            staged = Path(temporary) / path.name
+            with zipfile.ZipFile(staged, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+                for file in bundle_files(source):
+                    if file.relative_to(source).as_posix() != "agents/openai.yaml":
+                        archive.write(file, Path(name) / file.relative_to(source))
+            os.link(staged, path)
+    return path
+
+
+def state_line(skill: Dict[str, Any]) -> str:
+    states = "  ".join("%s %s" % pair for pair in sorted(skill["states"].items()))
+    return "%s  %s" % (skill["name"], states or "UNLINKED")
+
+
+def listing_size(skill: Dict[str, Any]) -> int:
+    return sum(len(skill["name"]) + len(skill["listing_descriptions"][tool])
+               for tool, state in skill["states"].items() if state == "POCKET")
+
+
+def management_main(argv: List[str], home: Path) -> int:
+    arg = argparse.ArgumentParser(prog="skill-audit")
+    commands = arg.add_subparsers(dest="command", required=True)
+    inventory = commands.add_parser("list", help="show installed names and host modes")
+    inventory.add_argument("name", nargs="?")
+    inventory.add_argument("--tool", choices=TOOLS, action="append")
+    inventory.add_argument("--repo", action="append", default=[])
+    inventory.add_argument("--pocket", action="store_true", help="show automatic skills and listing sizes")
+    inventory.add_argument("--limit", type=int, help="show up to this many inventory rows")
+    inventory.add_argument("--managed", action="store_true", help="show bundles in the canonical personal library")
+    install = commands.add_parser("install", help="install a local skill bundle")
+    install.add_argument("source", help="skill directory or its SKILL.md")
+    install.add_argument("--replace", action="store_true", help="back up and update an existing bundle")
+    install.add_argument("--mode", choices=("shelf", "pocket"))
+    mode = commands.add_parser("mode", help="change Claude Code and Codex invocation mode")
+    mode.add_argument("name")
+    mode.add_argument("mode", choices=("shelf", "pocket"))
+    for command in (install, mode):
+        command.add_argument("--gemini", choices=("on", "off"), help="change Gemini's user setting for this skill")
+    archive = commands.add_parser("archive", help="retire a local bundle with a recoverable backup")
+    archive.add_argument("name")
+    pack = commands.add_parser("pack", help="prepare a ZIP for private Claude account upload")
+    pack.add_argument("name")
+    pack.add_argument("output", nargs="?")
+    args = arg.parse_args(argv)
+    try:
+        if args.command == "pack":
+            print(pack_bundle(home, args.name, args.output))
+            return 0
+        if args.command != "list":
+            args.name, previous = manage_bundle(args, home)
+            if args.command == "archive":
+                print("Archived at %s" % previous)
+                return 0
+            args.tool, args.repo, args.pocket, args.limit, args.managed = None, [], False, None, True
+            if previous:
+                print("Backup: %s" % previous)
+        if args.limit is not None and args.limit < 1:
+            raise ValueError("--limit must be at least 1")
+        args.home, args.config = home, None
+        report = build_report(args, inventory_only=True)
+        matches = [skill for skill in report["skills"] if not args.name or skill["name"] == args.name]
+        if args.managed:
+            matches = [skill for skill in matches if Path(skill["real_path"]).is_relative_to(home / ".skills")]
+        if args.pocket:
+            matches = [skill for skill in matches if "POCKET" in skill["states"].values()]
+        if not matches and args.name:
+            raise ValueError("no matching skill in the selected inventory: %s" % args.name)
+        matches.sort(key=lambda item: (-listing_size(item) if args.pocket else 0, item["name"], item["real_path"]))
+        for skill in matches[:args.limit]:
+            size = "  (%d listing chars)" % listing_size(skill) if args.pocket else ""
+            print(state_line(skill) + size)
+            if args.name:
+                print("  %s" % skill["real_path"])
+        if args.pocket:
+            print("Automatic listing sizes for scanned hosts (characters):")
+            for tool, budget in report["budget"].items():
+                if isinstance(budget, dict) and (not args.tool or tool in args.tool):
+                    limit = "/%d" % budget["limit"] if budget["limit"] is not None else ""
+                    print("  %s  %d%s across %d skill(s)" % (tool, budget["total"], limit, budget["pocket_skills"]))
+        return 0
+    except ValueError as exc:
+        print("skill-audit: %s" % exc, file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print("skill-audit: %s" % exc, file=sys.stderr)
+        return 3
+
+
 def parser() -> argparse.ArgumentParser:
-    non_goals = "Non-goals: does not detect real prose conflicts; does not fix anything; does not verify triggering; does not guess Antigravity shelf state (it reports UNKNOWN)."
-    arg = argparse.ArgumentParser(description="Read-only audit of local agent skills. " + non_goals, epilog="Exit 0: clean/warnings; 1: strict warnings; 2: errors; 3: script failure. " + non_goals)
+    commands = "Commands: tui, list, install, mode, archive, pack, where, usage. Run a command with --help for options."
+    arg = argparse.ArgumentParser(description="Offline inventory and management of personal agent skills.",
+                                  epilog="Audit exit 0: clean/warnings; 1: strict warnings; 2: errors; 3: script failure. " + commands)
     arg.add_argument("--repo", action="append", default=[], metavar="PATH",
                      help="Repository to scan (repeatable; treated as an audit context, not proof of host folder trust)")
     arg.add_argument("--config", help="TOML config path (default ~/.skill-audit.toml)")
@@ -1569,7 +2020,24 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    args = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["tui"]:
+        # A PATH symlink executes this file under its launcher directory on
+        # some interpreters. Resolve it before importing the neighboring UI.
+        directory = str(Path(__file__).resolve().parent)
+        if directory not in sys.path:
+            sys.path.insert(0, directory)
+        from skill_dashboard import main as dashboard_main
+        return dashboard_main(argv[1:], Path.home().resolve())
+    if argv[:1] in (["where"], ["usage"]):
+        directory = str(Path(__file__).resolve().parent)
+        if directory not in sys.path:
+            sys.path.insert(0, directory)
+        from skill_usage import main as usage_main
+        return usage_main(argv, Path.home().resolve())
+    if argv and argv[0] in MANAGEMENT_COMMANDS:
+        return management_main(argv, Path.home().resolve())
+    args = parser().parse_args(argv[1:] if argv[:1] == ["audit"] else argv)
     if args.version:
         print("skill-audit %s (PATHS_VERIFIED %s)" % (VERSION, PATHS_VERIFIED)); return 0
     try:
