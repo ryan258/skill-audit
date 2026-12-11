@@ -1,5 +1,7 @@
-__pycache__
-docs/.DS_Store
-outputs/
+__pycache__/
+.pytest_cache/
 .DS_Store
+docs/.DS_Store
+.claude/settings.local.json
+outputs/
 data/
