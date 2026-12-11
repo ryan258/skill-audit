@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import curses
+import datetime as dt
 import json
 import os
 import re
@@ -26,6 +27,23 @@ HOSTS = {
 }
 STATE_LABELS = {"POCKET": "Auto", "SHELF": "Explicit", "DISABLED": "Off", "UNKNOWN": "Unknown"}
 STATE_MARKS = {"POCKET": "A", "SHELF": "E", "DISABLED": "X", "UNKNOWN": "?"}
+
+
+def sync_status_lines(record: dict) -> list[str]:
+    lines = []
+    for key, label in (("background", "Last background check"), ("latest", "Latest check")):
+        check = record.get(key)
+        if not isinstance(check, dict):
+            lines.append("  %s  Pending" % label)
+            continue
+        try:
+            when = dt.datetime.fromisoformat(check["checked"]).astimezone().strftime("%b %d, %I:%M:%S %p %Z")
+        except (KeyError, TypeError, ValueError):
+            when = "Unknown time"
+        lines.append("  %s  %s  |  %s" % (label, when, check.get("outcome", "Unknown")))
+        if check.get("detail"):
+            lines.append("    " + str(check["detail"]))
+    return lines
 
 
 def settings_snapshot(home: Path, relative: str) -> tuple[Path, bytes | None]:
@@ -319,7 +337,7 @@ class Dashboard:
         self.line(height - 4, self.status or "A Auto   E Explicit   X Off   ? Unknown   – No discovery", curses.A_BOLD)
         self.line(height - 3, "Arrows Select   Enter View   / Filter   B Cost   X Issues   G Audit")
         self.line(height - 2, "N New   D Drafts   I Install   E Edit   H Hosts   P Pause   S Shelf   K Auto")
-        self.line(height - 1, "A Archive   U Restore   R Refresh   ? Help   Q Quit")
+        self.line(height - 1, "A Archive   U Restore   R Refresh   F Sync status   ? Help   Q Quit")
         self.screen.refresh()
         return room
 
@@ -399,6 +417,9 @@ class Dashboard:
         if notes:
             lines.extend(["", "Audit findings"])
             lines.extend("  %s  %s" % (note["severity"].upper(), note["message"]) for note in notes)
+        tracked = skill_sync.status(self.home)
+        if skill["name"] in tracked and Path(skill["real_path"]).parent == self.home / ".skills":
+            lines.extend(["", *sync_status_lines(tracked[skill["name"]])])
         text, error = audit.safe_read(Path(skill["file"]))
         lines.extend(["", "SKILL.md", "", *(text.splitlines() if text is not None else [str(error)])])
         self.view(skill["name"], lines)
@@ -484,6 +505,39 @@ class Dashboard:
         self.query = ""
         self.refresh(name)
 
+    def resolve_conflicts(self) -> None:
+        tracked = skill_sync.status(self.home)
+        available = [Path(name) for name, record in tracked.items()
+                     if isinstance(record.get("latest"), dict) and record["latest"].get("outcome") == "Conflict"]
+        if not available:
+            self.status = "No refresh conflicts to resolve"
+            return
+        selected = self.pick("Refresh conflicts", available, "Review")
+        if selected is None:
+            return
+        review = skill_sync.preview(self.home, selected.name)
+        if not review.conflicts:
+            self.refresh_shelves()
+            self.refresh(selected.name)
+            self.status = "No overlapping edits for " + selected.name
+            return
+        choices = {}
+        for path in review.conflicts:
+            base = review.baseline.get(path)
+            personal = skill_sync.change_lines(path, base, review.local.get(path), "Personal")
+            synced = skill_sync.change_lines(path, base, review.incoming.get(path), "Synced")
+            choice = self.view("Conflict | %s | %s" % (selected.name, path),
+                               [path, "", *personal, "", *synced],
+                               "Arrows Scroll   P Keep personal   S Keep synced   Esc Cancel", "ps")
+            if not choice:
+                return
+            choices[path] = "personal" if choice == "p" else "synced"
+        lines = ["%s  %s" % (version.capitalize(), path) for path, version in choices.items()]
+        if self.confirm("Apply these conflict choices?", lines):
+            skill_sync.resolve(self.home, review, choices)
+            self.status = "Resolved %s | Codex shelf retained" % selected.name
+            self.refresh(selected.name)
+
     def resume_draft(self) -> None:
         root = self.home / ".skill-drafts"
         sessions = [] if root.is_symlink() else sorted(
@@ -545,6 +599,12 @@ class Dashboard:
                                         item["path"] or item["skill"])
                         for item in self.report["findings"] if item["severity"] != "notice"]
             self.view("Library audit", findings or ["No errors or warnings in this scan."])
+        elif key == "f":
+            tracked = skill_sync.status(self.home)
+            lines = [line for name, record in tracked.items() for line in (name, *sync_status_lines(record), "")]
+            if self.view("Background shelf refresh", lines or ["No tracked shelves."],
+                         "Arrows Scroll   C Review conflicts   Esc Back", "c"):
+                self.resolve_conflicts()
         elif key == "?":
             self.view("Skill Audit help", [
                 "Columns are Claude Code (CC), Codex (CX), Gemini CLI (GM), Antigravity (AG), and the Claude cache (CL).",

@@ -2,19 +2,53 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
+import difflib
 import io
+import json
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 import skill_audit as audit
 
 
 CODEX_POLICY = "agents/openai.yaml"
+
+
+class RefreshConflict(ValueError):
+    pass
+
+
+@dataclass
+class ConflictReview:
+    name: str
+    baseline: dict
+    local: dict
+    incoming: dict
+    conflicts: list[str]
+
+
+def change_lines(path: str, baseline, version, label: str) -> list[str]:
+    def describe(entry):
+        return "absent" if entry is None else "%d bytes, mode %04o" % (len(entry[0]), entry[1])
+
+    result = ["%s  (%s → %s)" % (label, describe(baseline), describe(version))]
+    try:
+        texts = [entry[0].decode("utf-8") if entry is not None else "" for entry in (baseline, version)]
+        if any("\0" in text for text in texts):
+            raise UnicodeError
+        changes = list(difflib.unified_diff(*[text.splitlines() for text in texts],
+                                            fromfile="previous sync/" + path, tofile=label + "/" + path,
+                                            lineterm=""))
+        return result + (changes or ["No line changes."])
+    except UnicodeError:
+        return result + ["Binary content."]
 
 
 def upstream(home: Path, name: str) -> Path:
@@ -65,7 +99,7 @@ def merged_file(path: str, base, local, incoming, scratch: Path):
             if result.returncode == 0:
                 mode = incoming[1] if local[1] == base[1] else local[1]
                 return result.stdout, mode
-    raise ValueError("upstream and personal changes overlap in %s; personal bundle kept" % path)
+    raise RefreshConflict("upstream and personal changes overlap in %s; personal bundle kept" % path)
 
 
 def require_shelf(root: Path) -> None:
@@ -77,7 +111,29 @@ def require_shelf(root: Path) -> None:
         raise ValueError("personal copy needs an explicit-only Codex policy")
 
 
-def refresh_one(home: Path, marker: Path, name: str) -> bool:
+def preview(home: Path, name: str) -> ConflictReview:
+    audit.checked_name(name)
+    marker = home / ".skill-sync" / (name + ".zip")
+    with audit.library_lock(home) as personal:
+        if marker.is_symlink() or marker.parent.is_symlink():
+            raise ValueError("unexpected link in sync history")
+        installed = personal / name
+        require_shelf(installed)
+        baseline = decode(marker.read_bytes())
+        local, incoming = snapshot(installed), snapshot(upstream(home, name))
+        conflicts = []
+        with tempfile.TemporaryDirectory(prefix="skill-review-") as directory:
+            for path in sorted(set(baseline) | set(incoming)):
+                if baseline.get(path) != incoming.get(path):
+                    try:
+                        merged_file(path, baseline.get(path), local.get(path), incoming.get(path), Path(directory))
+                    except RefreshConflict:
+                        conflicts.append(path)
+        return ConflictReview(name, baseline, local, incoming, conflicts)
+
+
+def refresh_one(home: Path, marker: Path, name: str, *,
+                review: ConflictReview | None = None, choices: dict | None = None) -> bool:
     with audit.library_lock(home) as personal:
         installed = personal / name
         require_shelf(installed)
@@ -86,9 +142,11 @@ def refresh_one(home: Path, marker: Path, name: str) -> bool:
         previous = marker.read_bytes()
         baseline = decode(previous)
         incoming = snapshot(upstream(home, name))
-        if incoming == baseline:
+        if incoming == baseline and review is None:
             return False
         local = snapshot(installed)
+        if review is not None and (baseline, local, incoming) != (review.baseline, review.local, review.incoming):
+            raise ValueError("The skill changed during review. Open the conflict again for the latest versions.")
         backups = audit.managed_root(home, ".skill-backups")
         with tempfile.TemporaryDirectory(prefix=".refresh-", dir=backups) as directory:
             scratch = Path(directory)
@@ -96,8 +154,16 @@ def refresh_one(home: Path, marker: Path, name: str) -> bool:
             shutil.copytree(installed, staged, symlinks=True)
             changed = False
             # Delete before adding so a file can become a directory.
-            updates = [(path, merged_file(path, baseline.get(path), local.get(path), incoming.get(path), scratch))
-                       for path in sorted(set(baseline) | set(incoming)) if baseline.get(path) != incoming.get(path)]
+            updates = []
+            for path in sorted(set(baseline) | set(incoming)):
+                if baseline.get(path) == incoming.get(path):
+                    continue
+                choice = (choices or {}).get(path)
+                if choice:
+                    value = (local if choice == "personal" else incoming).get(path)
+                else:
+                    value = merged_file(path, baseline.get(path), local.get(path), incoming.get(path), scratch)
+                updates.append((path, value))
             for path, value in sorted(updates, key=lambda update: update[1] is not None):
                 if local.get(path) == value:
                     continue
@@ -125,20 +191,73 @@ def refresh_one(home: Path, marker: Path, name: str) -> bool:
             return True
 
 
-def refresh(home: Path) -> tuple[list[str], list[str]]:
+def resolve(home: Path, review: ConflictReview, choices: dict) -> None:
+    if not review.conflicts or set(choices) != set(review.conflicts) or set(choices.values()) - {"personal", "synced"}:
+        raise ValueError("Choose a version for each conflict")
+    name = audit.checked_name(review.name)
+    marker = home / ".skill-sync" / (name + ".zip")
+    started = dt.datetime.now(dt.timezone.utc).isoformat()
+    refresh_one(home, marker, name, review=review, choices=choices)
+    record_status(home, marker, {"started": started, "checked": dt.datetime.now(dt.timezone.utc).isoformat(),
+                                 "outcome": "Resolved", "detail": ""}, background=False)
+
+
+def status(home: Path) -> dict:
+    state = home / ".skill-sync"
+    if state.is_symlink():
+        return {}
+    return {marker.stem: read_status(marker.with_suffix(".json")) for marker in sorted(state.glob("*.zip"))}
+
+
+def read_status(path: Path) -> dict:
+    if path.is_symlink() or not path.exists():
+        return {}
+    try:
+        record = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def record_status(home: Path, marker: Path, result: dict, background: bool) -> None:
+    with audit.library_lock(home):
+        path = marker.with_suffix(".json")
+        if path.is_symlink() or path.parent.is_symlink():
+            raise ValueError("unexpected link in refresh status path")
+        before = path.read_bytes() if path.exists() else None
+        record = read_status(path)
+        for key in (("latest", "background") if background else ("latest",)):
+            previous = record.get(key)
+            if not isinstance(previous, dict) or result["started"] >= previous.get("started", ""):
+                record[key] = result
+        audit.write_settings((path, before, (json.dumps(record, indent=2) + "\n").encode()))
+
+
+def refresh(home: Path, *, background: bool = False) -> tuple[list[str], list[str]]:
     state = home / ".skill-sync"
     if state.is_symlink():
         return [], ["Unexpected sync history directory link"]
     updated, errors = [], []
     for marker in sorted(state.glob("*.zip")):
+        started = dt.datetime.now(dt.timezone.utc).isoformat()
+        outcome, detail = "Current", ""
         try:
             name = audit.checked_name(marker.stem)
             if not audit.entry_exists(home / ".skills" / name):
                 continue
             if refresh_one(home, marker, name):
                 updated.append(name)
+                outcome = "Updated"
         except (OSError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
-            errors.append("%s: %s" % (marker.stem, exc))
+            outcome = "Conflict" if isinstance(exc, RefreshConflict) else "Error"
+            detail = str(exc)
+            errors.append("%s: %s" % (marker.stem, detail))
+        try:
+            record_status(home, marker, {"started": started,
+                                         "checked": dt.datetime.now(dt.timezone.utc).isoformat(),
+                                         "outcome": outcome, "detail": detail}, background)
+        except (OSError, ValueError) as exc:
+            errors.append("%s: could not save refresh status: %s" % (marker.stem, exc))
     return updated, errors
 
 
@@ -156,6 +275,7 @@ def track(home: Path, names: list[str]) -> None:
 def main(argv: list[str], home: Path) -> int:
     parser = argparse.ArgumentParser(prog="skill-audit refresh-shelves")
     parser.add_argument("--track", nargs="+", metavar="SKILL", help="follow the synced source for these personal shelves")
+    parser.add_argument("--background", action="store_true", help="record this check as a background run")
     args = parser.parse_args(argv)
     try:
         if args.track:
@@ -163,7 +283,7 @@ def main(argv: list[str], home: Path) -> int:
     except (OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    updated, errors = refresh(home)
+    updated, errors = refresh(home, background=args.background)
     print("Refreshed " + ", ".join(updated) if updated else "No shelf updates to apply.")
     for error in errors:
         print(error, file=sys.stderr)
