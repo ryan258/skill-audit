@@ -1,9 +1,10 @@
 # Making sure each AI actually uses your skills
 
 Need the conceptual map before the per-tool details? Read
-[The skill-library model](docs/library-model.md). This guide focuses on the
-discovery, listing, and invocation checks after you have chosen a canonical
-personal copy.
+[The skill-library model](docs/library-model.md). For everyday installs, mode
+changes, and the terminal dashboard, see [HAPPY-PATH.md](docs/HAPPY-PATH.md)
+(`skill-audit install` wires the symlinks below automatically). This guide
+focuses on the underlying discovery, listing, and invocation mechanics.
 
 A skill file existing on disk means nothing. Four things have to be true, in order, before an agent will use it:
 
@@ -124,7 +125,7 @@ Absent means pocket unless the host disables the skill in
 
 ```toml
 [[skills.config]]
-path = "/absolute/path/to/skill/SKILL.md"
+path = "/absolute/path/to/skill/SKILL.md" # or: name = "skill-name"
 enabled = false
 ```
 
@@ -149,7 +150,7 @@ support for `.agent/skills/`.
 Re-check vendor paths quarterly; the printed `PATHS_VERIFIED` date makes
 staleness visible.
 
-**Shelf a skill:** no documented mechanism. Reports as `UNKNOWN`.
+**Shelf or disable a skill:** no documented shelf mechanism exists, so non-excluded skills report as `UNKNOWN`. Excluding a skill name under top-level `"exclude"` in `~/.gemini/config/skills.json` disables it in Antigravity and reports `DISABLED` (unless a legacy non-portable folder still exposes it).
 
 ---
 

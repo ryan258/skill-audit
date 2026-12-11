@@ -1,5 +1,7 @@
 # Project Brief: `skill-audit`
 
+> Original brief for the read-only audit. That contract still applies to `audit`. The current installation, management, and inventory commands are documented in [README.md](README.md).
+
 A read-only command line tool that audits an agent skill library across Claude Code, Codex, Gemini CLI, and Antigravity on macOS.
 
 Hand this file to Claude Code as the build spec.

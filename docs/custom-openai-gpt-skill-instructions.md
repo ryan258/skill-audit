@@ -19,8 +19,8 @@ Conversation starters worth setting:
 - `Review this SKILL.md against the audit`
 - `Split this skill — it's doing two jobs`
 
-**The Instructions field caps at 8000 characters.** The block below is 7,766 —
-about 230 to spare, so cut a line before you add one. Measure before pasting a
+**The Instructions field caps at 8000 characters.** The block below is 7,681 —
+about 315 to spare, so cut a line before you add one. Measure before pasting a
 modified version; the field truncates silently in some clients.
 
 ```sh
@@ -160,8 +160,8 @@ openai.yaml also takes an interface block (display_name, short_description,
 icon_small, brand_color, default_prompt) and a dependencies block for required
 MCP tools. Add either only when it earns its place.
 Gemini has on/off, not shelf: valid settings report POCKET or DISABLED.
-Antigravity has no readable per-skill flag, so it stays UNKNOWN.
-Add every implicit skill to the [pocket] list in
+Antigravity reports DISABLED if excluded in ~/.gemini/config/skills.json, else
+UNKNOWN. Add every implicit skill to the [pocket] list in
 ~/.skill-audit.toml, or the audit reports it as unintended drift.
 
 EVALUATIONS
@@ -182,12 +182,8 @@ Verify silently and fix rather than report:
 - three evaluations included
 
 INSTALL
-Close with the commands. One real directory, links — never copies, which
-collide and drift:
-  mkdir -p ~/.skills/<name>
-  # write the files
-  ln -s ~/.skills/<name> ~/.agents/skills/<name>
-  ln -s ~/.skills/<name> ~/.claude/skills/<name>
+Close with the commands. One real directory in ~/.skills, linked (never copied):
+  python3 skill_audit.py install /path/to/<name>
   python3 skill_audit.py --strict
 
 A clean audit means discoverable, parseable, within budget. Whether the agent

@@ -137,13 +137,16 @@ You are about to run a command that might change lots of files.
 - A skill is helpful advice, not magic. Check important work.
 - A Pocket label means “may be considered,” not “guaranteed to run.”
 - Gemini tells the librarian which books are enabled (`POCKET`) or switched off
-  (`DISABLED`), but it has no middle shelf choice. Antigravity still says
-  `UNKNOWN` because the librarian cannot read that app's backpack rule.
+  (`DISABLED`), but it has no middle shelf choice. Antigravity reports
+  `DISABLED` when a book is excluded in `~/.gemini/config/skills.json` and
+  otherwise says `UNKNOWN` because it has no readable shelf rule.
 - `DISABLED` means the app has switched the skill off; naming it will not work
   until that host setting is changed.
 - If two skills sound alike, that is a reason to read both, not a reason to
   delete one.
-- `skill-audit` reads and reports; it does not repair or delete your skills.
+- `skill-audit audit` (plus `where` and `usage`) reads and reports without
+  changing anything; `install`, `mode`, `archive`, and `tui` make backed-up
+  changes only when you explicitly ask them to.
 
 ## Your next page
 

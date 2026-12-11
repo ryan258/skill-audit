@@ -3,17 +3,19 @@
 New to this library? Start with [The skill-library model](library-model.md) for
 the orientation; this manual is the detailed audit and operations reference.
 
-> **Implementation status:** this manual describes version 1.2.0 of
-> `skill_audit.py`, as it exists in this repository. It is an operational
-> reference, not a promise that a vendor will keep the same filesystem paths or
-> invocation behavior. Check `PATHS_VERIFIED` with `--version` and re-verify the
-> vendor-dependent parts quarterly.
+> **Implementation status:** this manual describes version 1.4.0 of
+> `skill_audit.py` (and its companion standard-library modules
+> `skill_dashboard.py` and `skill_usage.py`), as they exist in this repository.
+> It is an operational reference, not a promise that a vendor will keep the same
+> filesystem paths or invocation behavior. Check `PATHS_VERIFIED` with
+> `--version` and re-verify the vendor-dependent parts quarterly.
 
 ## Start here
 
-`skill-audit` is a standard-library Python CLI for inspecting local `SKILL.md`
-libraries across Claude Code, Codex, Gemini CLI, and Antigravity. It answers
-four practical questions:
+`skill-audit` is a standard-library Python CLI for inspecting, installing, and
+managing local `SKILL.md` libraries across Claude Code, Codex, Gemini CLI, and
+Antigravity. Its read-only audit (`python3 skill_audit.py` or
+`skill-audit audit`) answers four practical questions:
 
 1. Which skill directories are actually discoverable from the configured
    locations?
@@ -23,11 +25,16 @@ four practical questions:
 4. Where are duplicate names, similar descriptions, budget pressure, or drift
    from the library owner’s stated intent?
 
-The tool is designed to be safe to run against a real home directory:
+The audit mode (along with `list`, `where`, and `usage`) is designed to be safe
+to run against a real home directory:
 
-- It does not change a skill file, a symlink, or a configuration file.
+- The audit never changes a skill file, a symlink, or a configuration file.
+  (Explicit management subcommands — `install`, `mode`, `archive`, `pack`, and
+  interactive actions in `tui` — perform locked, backed-up updates to `~/.skills`
+  and local host settings; see [HAPPY-PATH.md](HAPPY-PATH.md) and
+  [README.md](../README.md).)
 - It makes no network calls and has no third-party dependencies.
-- Its only write is an explicitly requested `--markdown PATH` report.
+- An audit run's only write is an explicitly requested `--markdown PATH` report.
 - It reports uncertainty instead of inventing an answer, especially for
   undocumented tool behavior.
 
@@ -96,7 +103,7 @@ Missing locations are reported as `not present`, not errors.
 | Claude Code | `~/.claude/skills/` | POCKET, SHELF, or DISABLED |
 | Codex | `~/.agents/skills/`, plus legacy `~/.codex/skills/` and system `/etc/codex/skills/` | POCKET, SHELF, or DISABLED |
 | Gemini CLI | `~/.agents/skills/`, `~/.gemini/skills/` | POCKET or DISABLED; UNKNOWN only when persistent settings are invalid or unreadable |
-| Antigravity | documented `~/.gemini/config/skills/` | UNKNOWN |
+| Antigravity | documented `~/.gemini/config/skills/` | DISABLED when listed in `~/.gemini/config/skills.json` `exclude` (without a legacy non-portable copy); otherwise UNKNOWN |
 | Claude Desktop | `~/Library/Application Support/Claude/local-agent-mode-sessions/skills-plugin/*/*/skills` (macOS, globbed) | POCKET or SHELF, from the cache manifest's `enabled` flag |
 
 The scanner also checks the older global
@@ -267,9 +274,9 @@ the directory.
 | Tool | File-local SHELF signal | Host override | Default when visible |
 |---|---|---|---|
 | Claude Code | `disable-model-invocation: true` in the skill frontmatter | `~/.claude/settings.json` `skillOverrides`: `on`, `name-only`, `user-invocable-only`, or `off` | POCKET |
-| Codex | `policy.allow_implicit_invocation: false` in `<skill>/agents/openai.yaml` | `~/.codex/config.toml` `[[skills.config]] enabled = false` | POCKET |
+| Codex | `policy.allow_implicit_invocation: false` in `<skill>/agents/openai.yaml` | `~/.codex/config.toml` `[[skills.config]]` (`path` or `name`) `enabled = false` | POCKET |
 | Gemini CLI | No explicit-only shelf | Persistent `skills.enabled`, `admin.skills.enabled`, and union-merged `skills.disabled` | POCKET |
-| Antigravity | No documented shelf signal used here | None modeled | UNKNOWN |
+| Antigravity | No documented shelf signal used here | `~/.gemini/config/skills.json` top-level `exclude` (`DISABLED`, unless a legacy non-portable root also exposes the skill) | UNKNOWN |
 
 Codex policy files normally do not have `---` delimiters. The parser supports
 them as a synthetic frontmatter block and handles sibling mappings such as
@@ -646,15 +653,17 @@ action item with a count, not a pile of indistinguishable lines.
 2. **It does not generally distinguish intentional from accidental shared
    triggers.** A narrow reciprocal named handoff stays visible as a notice;
    every other shared phrase remains a review signal, not an intent model.
-3. **It does not modify, merge, relink, or repair skills.** Repairs remain a
-   human decision.
+3. **The audit command does not modify, merge, relink, or repair skills.**
+   Repairs happen only when you run explicit management commands (`install`,
+   `mode`, `archive`, `pack`, or `tui`) or edit files yourself.
 4. **It does not prove a trigger fires.** That is a separate tool in this
    repository: `route_check.py` hands a real model the pocket listing and checks
    which skill comes back. It is deliberately not part of the auditor, which
    stays offline, instant, and dependency-free.
-5. **It does not guess Antigravity invocation mode or malformed host state.**
-   Gemini's valid persistent on/off settings are modeled; UNKNOWN remains the
-   correct result when no readable signal exists.
+5. **It does not guess Antigravity shelf state or malformed host state.**
+   Antigravity's `~/.gemini/config/skills.json` exclusions report DISABLED, and
+   Gemini's valid persistent on/off settings report POCKET or DISABLED; UNKNOWN
+   remains the correct result when no readable signal exists.
 6. **It does not discover vendor-only or enterprise skills outside the scanned
    filesystem locations.** Precedence notes acknowledge this limitation.
 
@@ -665,9 +674,11 @@ skill trees rather than a real agent installation:
 
 ```sh
 python3 test_skill_audit.py
+python3 test_skill_usage.py
+python3 test_route_check.py
 
 # In environments where Python cannot create bytecode in the workspace:
-PYTHONPYCACHEPREFIX=/tmp/skill-audit-pycache python3 -m py_compile skill_audit.py
+PYTHONPYCACHEPREFIX=/tmp/skill-audit-pycache python3 -m py_compile skill_audit.py skill_dashboard.py skill_usage.py route_check.py
 ```
 
 The tests cover parser forms, wrapped descriptions, trigger recognition,
@@ -743,9 +754,11 @@ not that a skill cannot be used.
 ## Related documents
 
 - [README.md](../README.md) — compact install, command, and output reference.
+- [roadmap.md](../roadmap.md) — release implementation status and queued hardening items.
+- [HAPPY-PATH.md](HAPPY-PATH.md) — everyday CLI and `tui` workflow without getting tangled.
 - [library-model.md](library-model.md) — the orientation model: canonical copy,
   discovery, invocation mode.
-- [HAPPYPATH.md](HAPPYPATH.md) — a practical sequence for repairing a library.
+- [HAPPYPATH.md](HAPPYPATH.md) — a practical manual sequence for repairing a scattered library.
 - [dos-and-donts.md](dos-and-donts.md) — finding-by-finding remediation guide.
 - [exemplars/skill-example.md](exemplars/skill-example.md) — one verified-clean
   skill, annotated line by line.

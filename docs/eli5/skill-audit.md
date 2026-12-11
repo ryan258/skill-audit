@@ -24,10 +24,10 @@ the exact same job.
 ## 4. 🧠 Keeps track of "Brain Space" (Context Budget)
 If an AI helper loads too many booklets at the start of every chat, its "brain" gets cluttered. `skill-audit` measures how much memory your active booklets use and warns you if they're taking up too much room.
 
-## 5. 🛡️ Safe & Read-Only
-It acts like a reader, **never an editor**. It only *looks* at your files to give you a report card—it will never change or delete any of your work!
+## 5. 🛡️ Safe Audit + Helpful Librarian Commands
+Its audit check (`skill-audit` or `skill-audit audit`), `where`, and `usage` act strictly like a reader, **never an editor**—they only *look* at your files to give you a report card. When you explicitly ask it to install, shelve, archive, or open its `tui` dashboard, it backs up your personal booklets in `~/.skill-backups/` before changing anything.
 
 ---
 
-**In short:** `skill-audit` is a read-only inspection script that helps keep
-your AI skill library clean, organized, and easier to understand.
+**In short:** `skill-audit` inspects and helps manage your personal AI skill
+library so your booklets stay clean, backed up, and easy to reach.

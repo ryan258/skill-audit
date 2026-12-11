@@ -136,8 +136,8 @@ INVOCATION
 Gemini CLI has a persistent on/off control, not an explicit-only shelf.
 `/skills disable <name>` or `gemini skills disable <name>` adds the
 name to `skills.disabled`; the audit reports it as DISABLED. Enabled Gemini
-skills report POCKET. Antigravity has no readable per-skill flag and therefore
-reports UNKNOWN.
+skills report POCKET. Antigravity reports DISABLED when excluded in
+~/.gemini/config/skills.json and otherwise reports UNKNOWN.
 The practical consequence: for an enabled Gemini skill, the description is the
 routing control. Write it narrowly enough that automatic activation is always
 the behaviour you wanted; disable the skill when it should not be considered at
@@ -176,15 +176,14 @@ Verify silently and fix rather than report:
 INSTALL
 Close with the commands. One real directory, links — never copies, which
 collide and drift:
-  mkdir -p ~/.skills/<name>
-  # write the files
-  ln -s ~/.skills/<name> ~/.gemini/skills/<name>
-  ln -s ~/.skills/<name> ~/.claude/skills/<name>
-  ln -s ~/.skills/<name> ~/.agents/skills/<name>
+  # Preferred: validate, copy to ~/.skills/<name>, and link primary roots
+  python3 skill_audit.py install /path/to/<name>
   gemini skills list --all
   python3 skill_audit.py --strict
-For Antigravity use the documented global path
-~/.gemini/config/skills/. Workspace skills use .agents/skills/ with backward
+(Manual links use ~/.claude/skills/<name>, ~/.agents/skills/<name>, and
+~/.gemini/config/skills/<name>; do not also link ~/.gemini/skills/<name>, or
+Gemini sees the skill twice in its user tier.)
+Workspace skills use .agents/skills/ with backward
 support for .agent/skills/. Older global ~/.gemini/antigravity/skills/ and
 ~/.gemini/antigravity-cli/skills/ paths are flagged non-portable.
 
@@ -201,7 +200,8 @@ evaluations.
 `policy.allow_implicit_invocation`. Gemini has neither — `skills.disabled` is an
 on/off switch, not a shelf. The audit therefore reports valid Gemini settings as
 `POCKET` or `DISABLED`, counts enabled Gemini listing text without inventing a
-limit, and leaves only Antigravity at `UNKNOWN`. The block above still pushes
+limit, and reports Antigravity as `DISABLED` (when excluded in
+`~/.gemini/config/skills.json`) or `UNKNOWN`. The block above still pushes
 harder on description precision: for an enabled Gemini skill, wording is the
 routing lever.
 

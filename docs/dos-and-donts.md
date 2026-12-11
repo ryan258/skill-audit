@@ -3,9 +3,10 @@
 Every rule here maps to a finding code `skill_audit.py` actually emits. If a rule
 isn't worth a code, it isn't worth a rule.
 
-`../skill-setup.md` covers per-tool wiring and `HAPPYPATH.md` the sequence to
-follow once. This file is the failure catalogue: what people get wrong, and what
-the audit says when they do.
+`../skill-setup.md` covers per-tool wiring, `HAPPY-PATH.md` covers everyday CLI
+and `tui` operation, and `HAPPYPATH.md` covers manual library repair. This file
+is the failure catalogue: what people get wrong, and what the audit says when
+they do.
 
 ---
 
@@ -151,17 +152,19 @@ your listing budget, which is the part you *can* act on — by shelving them.
 **Don't set host controls to disagree accidentally.** `disable-model-invocation: true`
 for Claude and `policy.allow_implicit_invocation: false` in `agents/openai.yaml`
 for Codex are the same intent; setting one and not the other is
-`mode_disagreement`. Gemini has no
-explicit-only shelf, but `skills.disabled` makes a skill `DISABLED` and
-`skills.enabled: false` disables the feature. Antigravity remains `UNKNOWN` —
-expected, not a failure.
+`mode_disagreement`. (`skill-audit mode <name> shelf` sets both together.)
+Gemini has no explicit-only shelf, but `skills.disabled` makes a skill `DISABLED`
+and `skills.enabled: false` disables the feature. Antigravity reports `DISABLED`
+when excluded in `~/.gemini/config/skills.json` (without a legacy non-portable
+copy) and otherwise stays `UNKNOWN` — expected, not a failure.
 
 **Do check host overrides before editing a correct skill file.** Claude Code's
 `~/.claude/settings.json` `skillOverrides` can make a skill POCKET, SHELF, or
 DISABLED regardless of frontmatter. Codex's `~/.codex/config.toml`
-`[[skills.config]] enabled = false` makes it DISABLED. Gemini union-merges
-`skills.disabled` across persistent settings layers and honors
-`skills.enabled: false`. A disabled skill cannot be fixed by changing its
+`[[skills.config]]` (`path` or `name`) `enabled = false` makes it DISABLED.
+Gemini union-merges `skills.disabled` across persistent settings layers and
+honors `skills.enabled: false`. Antigravity honors `exclude` in
+`~/.gemini/config/skills.json`. A disabled skill cannot be fixed by changing its
 routing description.
 
 ---

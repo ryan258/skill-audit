@@ -37,11 +37,9 @@ machine" and instead "load the skills enabled for your claude.ai account, synced
 at session start". The on-disk cache path the audit scans remains an observation. Editing a skill in `~/.skills/` does **not**
 change Desktop's copy; that is done in the app (`Settings -> Skills -> the skill
 -> Replace`). A skill can therefore exist in both libraries and legitimately
-differ — a runtime path is the usual reason, since Desktop writes to
-`/mnt/skills/user/` where the local library writes to `~/.skills/`. Because the
-two are never offered to a model at the same time, the audit scopes every
-skill-to-skill comparison to one library: a shared name is the two libraries
-agreeing, not a collision.
+differ. The audit scopes comparisons to each inventory. Signed-in Claude Code
+sessions can also sync from the account. Check `/skills` in Claude Code to see
+its account-synced entries. [Claude skills documentation](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
 `skill_audit.py` resolves links and reports a linked skill once, with every
 place from which it is reachable. Two different real directories with the same
@@ -82,19 +80,22 @@ for an explicit request:
 Claude and Codex can assign POCKET or SHELF per skill through
 `disable-model-invocation` and `policy.allow_implicit_invocation`. Host settings
 then take precedence: Claude Code's `skillOverrides` can force `on`, `name-only`,
-`user-invocable-only`, or `off`; Codex's `[[skills.config]] enabled = false`
-produces DISABLED. Gemini has no SHELF state, but persistent `skills.enabled`
-and union-merged `skills.disabled` settings make enabled skills POCKET and
-disabled skills DISABLED. A Claude `name-only` entry is POCKET but contributes
-only its name to listing-budget math. Claude Desktop has its own equivalent, the
-`enabled` flag in the cache's `manifest.json`, which the audit reads rather than
-assumes; a skill missing from that manifest is UNKNOWN. Antigravity remains
-UNKNOWN because it exposes no readable per-skill state. Gemini and Desktop
-listing sizes are reported but not graded: neither has a published budget.
+`user-invocable-only`, or `off`; Codex's `[[skills.config]]` (`path` or `name`)
+`enabled = false` produces DISABLED. Gemini has no SHELF state, but persistent
+`skills.enabled` and union-merged `skills.disabled` settings make enabled skills
+POCKET and disabled skills DISABLED. A Claude `name-only` entry is POCKET but
+contributes only its name to listing-budget math. Claude Desktop has its own
+equivalent, the `enabled` flag in the cache's `manifest.json`, which the audit
+reads rather than assumes; a skill missing from that manifest is UNKNOWN.
+Antigravity reports DISABLED when excluded in `~/.gemini/config/skills.json`
+(without a legacy non-portable copy) and otherwise reports UNKNOWN because it
+exposes no readable per-skill shelf state. Gemini and Desktop listing sizes are
+reported but not graded: neither has a published budget.
 
 ## Where to go next
 
-- Need to build or repair a library? Follow [HAPPYPATH.md](HAPPYPATH.md).
+- Running your library day to day? Follow [HAPPY-PATH.md](HAPPY-PATH.md).
+- Need to manually clean up a scattered library from scratch? Follow [HAPPYPATH.md](HAPPYPATH.md).
 - Need per-tool paths, flags, or verification? Read
   [skill-setup.md](../skill-setup.md).
 - Need the exact audit contract? Read [living-manual.md](living-manual.md).

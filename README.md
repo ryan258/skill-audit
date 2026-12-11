@@ -1,8 +1,50 @@
 # skill-audit
 
-A read-only CLI that finds every `SKILL.md` on your Mac and tells you what's wrong with your agent skill library — across [Claude Code](https://docs.anthropic.com/en/docs/agents-and-tools/claude-code/overview), [Codex](https://openai.com), [Gemini CLI](https://gemini.google.com), and [Antigravity](https://antigravity.google).
+A local CLI for installing, managing, and inventorying personal Agent Skills across Claude Code, Codex, Gemini CLI, and Antigravity. It keeps one canonical bundle in `~/.skills` and uses symlinks for discovery. The inventory also reads the Claude Desktop account cache.
 
-It never modifies a skill file. The only path it can write to is the one you pass to `--markdown`.
+## Everyday commands
+
+Use `skill-audit` when the [optional launcher](#optional-launcher) is on your path. From this checkout, use `python3 skill_audit.py` in its place.
+
+| Command | What it does |
+|---|---|
+| `skill-audit tui` | Open the dashboard for local skills, account cache entries, audit findings, and listing costs. |
+| `skill-audit list` | Show each installed skill and its per-host invocation modes. Unlinked canonical skills are included. |
+| `skill-audit list woodchipper` | Show one skill's modes and paths. |
+| `skill-audit list --pocket --limit 10` | Show the largest automatic listings first, with totals per host. Add `--managed` to see personal bundles or `--tool codex` to focus on one host. |
+| `skill-audit install /path/to/new-skill` | Validate, copy and link a folder or its `SKILL.md`. The supplied bundle stays in place. |
+| `skill-audit install --replace /path/to/new-skill` | Back up the installed bundle and overlay the supplied files. Keep existing routing unless a mode is specified. |
+| `skill-audit mode woodchipper shelf --gemini off` | Keep explicit invocation in Claude Code and Codex, and turn off this skill in Gemini's user settings. |
+| `skill-audit mode woodchipper pocket --gemini on` | Enable automatic invocation in the bundle for Claude Code and Codex, and remove Gemini's user-level disable entry. |
+| `skill-audit archive woodchipper` | Move the canonical bundle to a timestamped backup and remove its local discovery links. Restore by passing the printed bundle path to `install`. |
+| `skill-audit pack woodchipper` | Write `woodchipper.zip` for private upload in Claude's Plugins interface. The ZIP excludes the Codex policy. An optional second argument sets the ZIP path. |
+| `skill-audit where` | Show which projects carry which skills, as links or copies. Add a skill name for one skill, or `--by-project` to group by project. Defaults to `~/Projects`; change it with `--root`. |
+| `skill-audit usage` | Count real skill runs per project from Claude Code session logs (last 60 days; change with `--days`). Lists automatic skills that never ran, with the command to shelve each. Read-only. |
+| `skill-audit audit` | Run the detailed read-only audit. The original flags also work without the `audit` command. |
+
+New installs default to explicit invocation in Claude Code and Codex. A name already in your `[pocket].skills` list defaults to automatic invocation. Use `install --mode shelf` or `install --mode pocket` to choose. Gemini stays available through the shared discovery path and has no shelf mode. Use `--gemini off` on install or mode changes to save its automatic listing cost. Antigravity reports an explicit manifest exclusion when one applies and otherwise reports unknown. Host overrides still apply, and the inventory reports what each host's local files indicate.
+
+Installation checks the requested bundle and conflicting discovery entries. It blocks invalid frontmatter, unsafe paths, and collisions with an existing local entry. Unrelated audit findings can be reviewed separately. A replacement or mode change keeps a recovery copy under `~/.skill-backups`. Archive affects the local library. Claude account uploads and removals happen in Claude.
+
+Inventory and management run offline with no model calls. Listing sizes are measured in characters and describe recurring context cost. Use the shelf for skills you ask for by name, and keep pocket descriptions short enough to identify the task and when to use the skill. The full audit and optional routing harness are available when a specific issue calls for them.
+
+### Terminal dashboard
+
+Run `skill-audit tui` from Terminal. Add a skill name to start with a filter, or `--repo PATH` to include project entries. The table shows Claude Code, Codex, Gemini CLI, Antigravity, and the Claude account cache in that order. Press **Enter** to inspect the full skill, paths, and health findings. **B** sorts by listing characters, **X** filters to skills with issues, **G** shows the library audit, and **/** filters by name.
+
+- **N** creates a draft and **E** edits the canonical copy. The dashboard opens `VISUAL`, `EDITOR`, or `nano`. To use VS Code, launch with `skill-audit tui --editor 'code --wait'`. Press **Esc** at the save screen to keep the draft, then **D** to resume it. Applying an edit validates it, saves a backup, and keeps the current discovery links.
+- **I** installs a bundle. **A** archives the selected personal skill and **U** restores an archived skill using arrow keys and Enter. Account, vendor, and project entries can be inspected.
+- **H** changes one interface. Claude Code's settings can control automatic, name-only, explicit, or off. Codex uses a file-specific switch and requires Python 3.11+ for settings edits. Gemini uses its per-name switch. Antigravity uses the personal manifest's exclusion list. Legacy Antigravity CLI folders can take precedence over exclusions. [Antigravity discovery documentation](https://antigravity.google/docs/customization-discovery/).
+- **P** pauses or resumes user-level discovery across the local tools for that skill. The canonical copy and per-host preferences are retained. **S** and **K** set explicit or automatic invocation in the bundle for Claude Code and Codex. **R** refreshes from disk.
+
+### Optional launcher
+
+Keep one short command on your existing `PATH` by linking this checkout:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s "$PWD/skill_audit.py" ~/.local/bin/skill-audit
+```
 
 ## Start with the library model
 
@@ -16,7 +58,7 @@ copy, a tool's discovery and collision rules, and that tool's invocation mode.
 python3 skill_audit.py
 ```
 
-Python 3, standard library only. No installs, no network calls. `tomllib` (3.11+) is used for the audit config when available; on older Pythons a small fallback handles the documented audit shape, and a separate narrow reader handles Codex `[[skills.config]]` entries.
+Python 3.9 or newer, standard library only. `tomllib` (3.11+) is used for the audit config when available; on older Pythons a small fallback handles the documented audit shape, and a separate narrow reader handles Codex `[[skills.config]]` entries.
 
 ## Vocabulary
 
@@ -29,13 +71,13 @@ The report uses four words consistently. They're this tool's terms, not vendor w
 | **UNKNOWN** | The tool has no documented flag for this, so the state can't be determined. |
 | **DISABLED** | The host explicitly hides or disables this skill; it is not invocable there. |
 
-`UNKNOWN` is an expected state, not a failure. Antigravity has no readable per-skill invocation setting, and malformed or unreadable host configuration is never guessed. Gemini CLI is different: the audit reads its persistent `skills.enabled` and union-merged `skills.disabled` settings, so a valid Gemini configuration reports `POCKET` or `DISABLED`.
+`UNKNOWN` is an expected state, not a failure. Antigravity reports `DISABLED` when a skill name is excluded in `~/.gemini/config/skills.json` (without a legacy non-portable discovery entry) and otherwise reports `UNKNOWN` because it has no readable per-skill shelf flag; malformed or unreadable host configuration is likewise never guessed. Gemini CLI is different: the audit reads its persistent `skills.enabled` and union-merged `skills.disabled` settings, so a valid Gemini configuration reports `POCKET` or `DISABLED`.
 
 ## What it checks
 
-**Per skill** — frontmatter parses; portable name, description, compatibility, and metadata limits; `name` matches the directory; description length, trigger language, vagueness, front-loading; body over 500 lines; invocation state *per tool*. Claude combines `disable-model-invocation` with `~/.claude/settings.json` `skillOverrides`; Codex combines `agents/openai.yaml` → `policy.allow_implicit_invocation` with `~/.codex/config.toml` `[[skills.config]] enabled`; Gemini merges persistent system, user, and explicitly audited workspace settings, including `skills.enabled` and `skills.disabled`. An explicit host-off setting reports `DISABLED` and overrides file-local routing metadata.
+**Per skill** — frontmatter parses; portable name, description, compatibility, and metadata limits; `name` matches the directory; description length, trigger language, vagueness, front-loading; body over 500 lines; invocation state *per tool*. Claude combines `disable-model-invocation` with `~/.claude/settings.json` `skillOverrides`; Codex combines `agents/openai.yaml` → `policy.allow_implicit_invocation` with `~/.codex/config.toml` `[[skills.config]]` (`path` or `name`) `enabled`; Gemini merges persistent system, user, and explicitly audited workspace settings, including `skills.enabled` and `skills.disabled`; Antigravity checks `~/.gemini/config/skills.json` `exclude`. An explicit host-off setting reports `DISABLED` and overrides file-local routing metadata.
 
-**Claude Desktop** is scanned as a *separate library* — vendor-documented behavior: Cowork and cloud sessions do not read `~/.claude/skills/`, they load the skills enabled for your claude.ai account. Its skills sync from your account (including Anthropic's own built-ins), cached under two app-assigned identifiers, and its invocation mode comes from that cache's `manifest.json` `enabled` flag rather than `disable-model-invocation`. Because that library never shares a listing with your local one, name collisions and overlap are scoped per library — a skill present in both is two libraries agreeing, not a conflict. Its listing size is reported but not graded: no published budget exists, and inventing one would manufacture a verdict the vendor never stated.
+**Claude Desktop** is inventoried from its account cache. The audit reads the cache's `manifest.json` for enabled status and compares names and descriptions within each library. Claude Code can also sync account skills on supported signed-in sessions. The Claude Code totals here cover filesystem discovery. Use `/skills` in Claude Code to inspect its account-synced entries. [Claude skills documentation](https://support.claude.com/en/articles/12512180-use-skills-in-claude).
 
 **Across skills** — name collisions (every location, plus which copy actually wins under each tool's documented precedence, plus Gemini's within-tier preference for `.agents/skills` over `.gemini/skills` — observed, not vendor-documented: re-checked 2026-08-06, the Gemini docs call the two "aliases" and state no within-tier order, but `gemini skills list --all` prints which path overrides which), description overlap candidates, reciprocal named handoffs (kept visible as non-blocking notices), trigger-phrase containment (one quoted trigger is a whole-word slice of another — a hint that the pair competes, not proof that either is unreachable; which one gets picked is the model's call), dangling `skills/<name>/SKILL.md` references to skills that aren't installed, context-budget math, and intended-vs-actual pocket count.
 
@@ -157,7 +199,7 @@ Top-level keys: `meta`, `skills`, `findings`, `collisions`, `overlaps`, `danglin
 ## Sample
 
 ```text
-skill-audit 1.2.0 | paths verified 2026-08-06
+skill-audit 1.4.0 | paths verified 2026-08-06
 
 Summary
 -------
@@ -194,9 +236,9 @@ Every section prints even when empty, with a "none found" note. A section that s
 ## Non-goals
 
 1. **It doesn't detect real conflicts.** Two skills can give opposite instructions in prose that shares no keywords. The overlap check is a word-similarity hint — a human still reads the files.
-2. **It doesn't fix anything.** No auto-fix mode, not even behind a flag.
+2. **Audit findings are advisory unless the audit's exit rules say otherwise.** The audit leaves remediation to the explicit management commands or a manual edit.
 3. **It doesn't verify triggering.** Whether a skill fires on a given prompt requires running the agent. That's an eval, not an audit — see `route_check.py` below, which is that eval and is deliberately a separate tool.
-4. **It doesn't guess Antigravity shelf state.** No readable per-skill signal exists there. Gemini's persistent enabled/disabled settings are modeled, but its disable control is not an explicit-invocation shelf.
+4. **It doesn't guess Antigravity shelf state.** Antigravity exclusions in `~/.gemini/config/skills.json` report `DISABLED`, and everything else reports `UNKNOWN` because no documented per-skill shelf signal exists there. Gemini's persistent enabled/disabled settings are modeled, but its disable control is not an explicit-invocation shelf.
 
 ## Path instability
 
@@ -206,13 +248,18 @@ The `PATHS_VERIFIED` date prints on every run so this is hard to forget. **Re-ve
 
 ## Files
 
-- `skill_audit.py` — the auditor, single file by design: static, offline, instant, no dependencies
-- `test_skill_audit.py` — self-check, no framework: `python3 test_skill_audit.py`
+- `skill_audit.py` — CLI entrypoint, static offline auditor, and transactional personal-library manager (`list`, `install`, `mode`, `archive`, `pack`, `audit`); standard library only
+- `skill_dashboard.py` — interactive `curses` terminal dashboard (`skill-audit tui`) for browsing, drafting/editing, host toggles, pausing, archiving, and restoring
+- `skill_usage.py` — read-only project skill locator (`skill-audit where`) and Claude Code session-log usage analyzer (`skill-audit usage`)
+- `test_skill_audit.py` — self-check for the auditor, lifecycle manager, and dashboard helpers, no framework: `python3 test_skill_audit.py`
+- `test_skill_usage.py` — self-check for `where` and `usage`: `python3 test_skill_usage.py`
 - `route_check.py` — the routing harness: asks a real model which skill it would pick. Separate file on purpose; it needs the `claude` CLI and costs tokens.
 - `test_route_check.py` — self-check for the harness's grading, model call stubbed: `python3 test_route_check.py`
 - `cases/` — JSONL routing cases, one file per skill
+- `roadmap.md` — implementation status across releases and queued hardening work
+- [docs/HAPPY-PATH.md](docs/HAPPY-PATH.md) — **everyday workflow**: getting the most out of the CLI and TUI without getting tangled
 - [docs/skill-best-practices.md](docs/skill-best-practices.md) — standalone standard for translating raw instructions into reviewable, portable skill bundles and safely installing them under `~/.skills`
-- `docs/HAPPYPATH.md` — **start here**: the linear route from a pile of skill files to a `--strict`-clean library
+- `docs/HAPPYPATH.md` — **manual repair sequence**: the linear route from a scattered pile of skill files to a `--strict`-clean library
 - `docs/library-model.md` — **orientation first**: canonical copy, tool discovery, and POCKET/SHELF/UNKNOWN/DISABLED in one model
 - `docs/living-manual.md` — detailed operational reference for discovery, modes, overlap heuristics, output, and the current skill map
 - `docs/eli5/README.md` — kid-friendly guide to the personal skill library and audit

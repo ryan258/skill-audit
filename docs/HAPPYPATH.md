@@ -2,6 +2,8 @@
 
 The shortest route from a pile of `SKILL.md` files to a library that four agents use correctly and you can keep clean.
 
+For everyday installs, `tui` management, usage checks, and routing changes, use [HAPPY-PATH.md](HAPPY-PATH.md) and the [local CLI commands](../README.md#everyday-commands). The steps below describe the underlying audit and manual recovery workflow.
+
 Before the sequence, read [The skill-library model](library-model.md). It gives
 the one-page map of canonical copies, tool discovery, collision rules, and
 POCKET/SHELF/UNKNOWN/DISABLED. This guide turns that model into a working library.
@@ -109,13 +111,15 @@ policy:
 Gemini has no explicit-invocation shelf, but it does have persistent on/off
 controls. A skill is `POCKET` by default and `DISABLED` when its name appears in
 the effective `skills.disabled` list (or skills are disabled globally).
-Antigravity has no readable per-skill control, so `UNKNOWN` remains the honest
-answer there.
+Antigravity reports `DISABLED` when excluded in `~/.gemini/config/skills.json`
+(unless a legacy non-portable copy overrides it) and otherwise reports `UNKNOWN`
+because it has no readable per-skill shelf control.
 
 Host-level switches take precedence over those file-local flags. Claude Code
 reads `skillOverrides` from `~/.claude/settings.json`; `off` is DISABLED,
 `user-invocable-only` is SHELF, and `on`/`name-only` are POCKET. Codex reads
-`[[skills.config]]` from `~/.codex/config.toml`; `enabled = false` is DISABLED.
+`[[skills.config]]` (`path` or `name`) from `~/.codex/config.toml`;
+`enabled = false` is DISABLED.
 Gemini reads `skills.enabled` and union-merges `skills.disabled` across its
 persistent settings layers; `gemini skills disable <name>` writes
 the supported user-level setting.

@@ -169,8 +169,9 @@ For SHELF, set both flags — one without the other is a reported disagreement:
 
 Gemini has persistent `skills.enabled` and `skills.disabled` on/off controls,
 so the audit reports valid Gemini settings as POCKET or DISABLED; it has no
-explicit-only shelf. Antigravity remains UNKNOWN because it has no readable
-per-skill flag. Add every POCKET skill to the `[pocket]` list in
+explicit-only shelf. Antigravity reports DISABLED when excluded in
+~/.gemini/config/skills.json and otherwise UNKNOWN because it has no readable
+per-skill shelf flag. Add every POCKET skill to the `[pocket]` list in
 ~/.skill-audit.toml, otherwise the audit reports it as unintended drift.
 
 ## Evaluations
@@ -198,13 +199,11 @@ Confirm each, silently, and fix rather than report:
 
 ## Install
 
-Close with the commands, one real directory and links — never copies, which
-collide and drift:
+Close with the install command (or manual links to one real directory — never
+copies, which collide and drift):
 
-  mkdir -p ~/.skills/<name>
-  # write the files
-  ln -s ~/.skills/<name> ~/.claude/skills/<name>
-  ln -s ~/.skills/<name> ~/.agents/skills/<name>
+  # Preferred: validate, copy into ~/.skills/<name>, and link local hosts
+  python3 skill_audit.py install /path/to/<name>
   python3 skill_audit.py --strict
 
 ## What a clean audit does not mean

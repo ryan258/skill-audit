@@ -29,7 +29,7 @@ The wiki splits all your booklets into two groups:
 ## 3. 🤖 The 4 AI Friends
 - **[Claude Code](https://docs.anthropic.com/en/docs/agents-and-tools/claude-code/overview) & [Codex](https://openai.com)**: Very clear about which books are in their pocket vs. on their shelf.
 - **[Gemini CLI](https://gemini.google.com)**: It publishes an enabled/disabled switch, so the audit can call a book **Pocket** or **Disabled**. It has no middle Shelf switch.
-- **[Antigravity](https://antigravity.google)**: It can read the books but does not expose a readable backpack/shelf switch, so its status is **`UNKNOWN`**.
+- **[Antigravity](https://antigravity.google)**: Reports **`DISABLED`** when excluded in `~/.gemini/config/skills.json`, and otherwise **`UNKNOWN`** because it does not expose a readable backpack/shelf switch.
 
 ## 4. 📋 The Master Inventory List
 It lists every single booklet on your machine (like `startday`, `grill-me`, `pkos-ingest`, `expedition-map`), showing:

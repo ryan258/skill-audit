@@ -128,13 +128,21 @@ picker.
 
 ## Installing the one copy
 
-One real directory, symlinked into each tool's path:
+Use `skill-audit install` to validate, copy into `~/.skills/`, and link the
+primary discovery directories in one step:
+
+```sh
+python3 skill_audit.py install /path/to/release-notes --mode pocket
+```
+
+Or wire one real directory manually by symlinking into each tool's path:
 
 ```sh
 mkdir -p ~/.skills
 # ... write ~/.skills/release-notes/SKILL.md ...
 ln -s ~/.skills/release-notes ~/.claude/skills/release-notes
 ln -s ~/.skills/release-notes ~/.agents/skills/release-notes
+ln -s ~/.skills/release-notes ~/.gemini/config/skills/release-notes
 ```
 
 The audit resolves symlinks and dedupes by real target, so this reports as **one**
@@ -157,7 +165,8 @@ That's an eval. See the closing section of `../dos-and-donts.md`.
 
 ## Related
 
+- `../HAPPY-PATH.md` — everyday CLI and `tui` workflow without getting tangled
 - `../dos-and-donts.md` — every rule above, stated as the finding you get when you break it
-- `../HAPPYPATH.md` — the once-through sequence for a whole library
+- `../HAPPYPATH.md` — the once-through manual sequence for repairing a scattered library
 - `../library-model.md` — canonical copy, tool discovery, and invocation mode in one page
 - `../../skill-setup.md` — per-tool wiring and how to confirm each tool sees it

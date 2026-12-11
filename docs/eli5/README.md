@@ -23,7 +23,10 @@ can follow when the recipe fits the job.
 > “Are these booklets easy to find, easy to understand, and not getting in one
 > another’s way?”
 
-It does not change the booklets. It only makes a report.
+The audit check does not change the booklets. It only makes a report. When you
+want help shelving, installing, or backing up a personal booklet, `skill-audit`
+also has librarian commands (`install`, `mode`, `archive`, and `tui`) that act
+only when you ask them to.
 
 If you want the grown-up technical map of the same idea, see
 [The skill-library model](../library-model.md). This friendly guide explains the
@@ -79,7 +82,9 @@ Pocket skills are handy, but too many make the backpack heavy. Shelf skills are
 still real and useful—they simply wait until you ask for them. A disabled skill
 is different: asking by name will not work until the app turns it back on.
 Gemini tells the audit whether a book is enabled or disabled, but it has no
-middle “shelf” choice. Antigravity still keeps that part of its backpack hidden.
+middle “shelf” choice. Antigravity tells the audit when a book is explicitly
+excluded in `~/.gemini/config/skills.json` (`DISABLED`), and keeps the rest of
+its backpack hidden (`UNKNOWN`).
 
 For example, a daily helper such as `startday` may make sense in a backpack.
 A very special helper such as `grill-me` can stay on the shelf until you say,
@@ -190,8 +195,9 @@ The report can say things such as:
 - [skill-wiki.md](skill-wiki.md) — a tiny explanation of the inventory list.
 - [skill-handbook.md](skill-handbook.md) — choose the current skills by job,
   with kid-friendly example requests.
+- [../HAPPY-PATH.md](../HAPPY-PATH.md) — the grown-up everyday command and dashboard guide.
 - [../living-manual.md](../living-manual.md) — the detailed grown-up manual.
-- [../HAPPYPATH.md](../HAPPYPATH.md) — the grown-up cleanup checklist.
+- [../HAPPYPATH.md](../HAPPYPATH.md) — the grown-up manual cleanup checklist.
 
 The most important thing to remember is this: one real book, clear labels, and
 shortcuts for sharing. That keeps the robot library neat without making it
