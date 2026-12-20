@@ -1243,6 +1243,40 @@ def test_dashboard_host_switches_are_local_to_the_selected_skill_and_host():
             assert "%s DISABLED" % tool not in management_cli(home, "list", name)[1]
 
 
+def test_dashboard_dictated_filter_and_selection_on_refresh():
+    def skill(name, path, cost):
+        return dict(name=name, real_path=path, file=path, reachable_from=[],
+                    states={"codex": "POCKET"}, listing_descriptions={"codex": "x" * cost})
+
+    skills = [skill("big-tex-stories", "/account", 30), skill("big-tex-stories", "/personal", 50),
+              skill("big-picture", "/other", 1)]
+    report = {"skills": skills, "findings": []}
+    with patch.object(dashboard.Dashboard, "refresh_shelves"), patch.object(sa, "build_report", return_value=report):
+        ui = dashboard.Dashboard(None, Path("/synthetic"), argparse.Namespace(name="STORIES big"))
+        assert len(ui.rows) == 2
+        ui.index = 1
+        ui.action("b")
+        assert ui.rows[ui.index][0]["real_path"] == "/personal"
+        skills.append(skill("big-stories", "/added", 100))
+        ui.action("r")
+        assert ui.rows[ui.index][0]["real_path"] == "/personal"
+        with patch.object(ui, "prompt", return_value="big-tex"):
+            ui.action("/")
+        assert len(ui.rows) == 2 and ui.index == 0
+
+
+def test_dashboard_accepts_multiple_spoken_words_at_launch():
+    with patch.object(dashboard.sys.stdin, "isatty", return_value=True), \
+            patch.object(dashboard.sys.stdout, "isatty", return_value=True), \
+            patch.object(dashboard.curses, "wrapper", side_effect=lambda run: run(None)), \
+            patch.object(dashboard, "Dashboard") as ui:
+        assert dashboard.main(["big", "tex", "--repo", "/synthetic"], Path("/synthetic")) == 0
+        args = ui.call_args.args[2]
+        assert args.name == "big tex" and args.repo == ["/synthetic"]
+        assert dashboard.main([], Path("/synthetic")) == 0
+        assert ui.call_args.args[2].name == ""
+
+
 if __name__ == "__main__":
     tests = [value for key, value in sorted(globals().items()) if key.startswith("test_")]
     for test in tests:

@@ -32,7 +32,7 @@ Inventory and management run offline with no model calls. Listing sizes are meas
 
 ### Terminal dashboard
 
-Run `skill-audit tui` from Terminal. Add a skill name to start with a filter, or `--repo PATH` to include project entries. The table shows Claude Code, Codex, Gemini CLI, Antigravity, and the Claude account cache in that order. Press **Enter** to inspect the full skill, paths, and health findings. **B** sorts by listing characters, **X** filters to skills with issues, **G** shows the library audit, and **/** filters by name.
+Run `skill-audit tui` from Terminal. Try `skill-audit tui big tex` (or `sktui big tex` with the local shortcut) to find names containing both words in any order. No quotes or hyphens are needed. Use `--repo PATH` to include project entries. The table shows Claude Code, Codex, Gemini CLI, Antigravity, and the Claude account cache in that order. Press **Enter** to inspect the full skill, paths, and health findings. **B** sorts by listing characters, **X** filters to skills with issues, **G** shows the library audit, and **/** filters by name. **Ctrl+U** clears the filter prompt. Sorting and refreshing keep the same copy highlighted when it remains visible.
 
 - **N** creates a draft and **E** edits the canonical copy. The dashboard opens `VISUAL`, `EDITOR`, or `nano`. To use VS Code, launch with `skill-audit tui --editor 'code --wait'`. Press **Esc** at the save screen to keep the draft, then **D** to resume it. Applying an edit validates it, saves a backup, and keeps the current discovery links.
 - **I** installs a bundle. **A** archives the selected personal skill and **U** restores an archived skill using arrow keys and Enter. Account, vendor, and project entries can be inspected.

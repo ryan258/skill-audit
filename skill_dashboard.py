@@ -281,11 +281,17 @@ class Dashboard:
             self.status = "Refreshed " + ", ".join(updated)
         return bool(updated)
 
-    def refresh(self, select: str = "") -> None:
+    def refresh(self, select: str = "", *, preserve_selection: bool = True) -> None:
+        # Duplicate skill names can represent different personal and account copies.
+        previous_path = None
+        if preserve_selection and not select and self.rows:
+            previous_path = self.rows[self.index][0]["real_path"]
+        terms = self.query.casefold().split()
         self.report = audit.build_report(self.args, include_canonical=True)
         self.rows = []
         for skill in self.report["skills"]:
-            if self.query.casefold() not in skill["name"].casefold():
+            name = skill["name"].casefold()
+            if not all(term in name for term in terms):
                 continue
             notes = findings_for(self.report, skill)
             if self.only_issues and not any(item["severity"] != "notice" for item in notes):
@@ -296,6 +302,9 @@ class Dashboard:
         self.index = min(self.index, max(0, len(self.rows) - 1))
         if select:
             self.index = next((i for i, (row, _) in enumerate(self.rows) if row["name"] == select),
+                              self.index)
+        elif previous_path is not None:
+            self.index = next((i for i, (row, _) in enumerate(self.rows) if row["real_path"] == previous_path),
                               self.index)
 
     def line(self, y: int, text: str, attr: int = 0) -> None:
@@ -586,7 +595,7 @@ class Dashboard:
             query = self.prompt("Filter: ", self.query)
             if query is not None:
                 self.query, self.index = query.strip(), 0
-                self.refresh()
+                self.refresh(preserve_selection=False)
         elif key in ("b", "x", "r"):
             self.sort_cost ^= key == "b"
             self.only_issues ^= key == "x"
@@ -608,6 +617,7 @@ class Dashboard:
         elif key == "?":
             self.view("Skill Audit help", [
                 "Columns are Claude Code (CC), Codex (CX), Gemini CLI (GM), Antigravity (AG), and the Claude cache (CL).",
+                "/ finds all words in a skill name in any order. Ctrl+U clears the filter prompt.",
                 "Enter shows audit findings, paths, and the full skill.",
                 "N creates a draft. D resumes saved drafts. E opens the personal skill in VISUAL or EDITOR.",
                 "I installs a bundle from a local path. A archives the personal copy. U restores an archive.",
@@ -677,10 +687,11 @@ class Dashboard:
 
 def main(argv: list[str], home: Path) -> int:
     parser = argparse.ArgumentParser(prog="skill-audit tui", description="Open the personal skill dashboard.")
-    parser.add_argument("name", nargs="?", help="start filtered to one skill")
+    parser.add_argument("name", nargs="*", help="filter skill names by one or more words")
     parser.add_argument("--repo", action="append", default=[], help="include a project inventory")
     parser.add_argument("--editor", help="override VISUAL and EDITOR, for example 'code --wait'")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
+    args.name = " ".join(args.name)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("skill-audit tui needs an interactive terminal. Use skill-audit list for text output.", file=sys.stderr)
         return 2
